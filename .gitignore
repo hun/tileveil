@@ -1,0 +1,9 @@
+/build/
+/sim/build/
+/.venv/
+/run/
+*.vcd
+*.fst
+*.log
+*.ppm
+*.png.bak

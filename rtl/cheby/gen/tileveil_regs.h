@@ -1,0 +1,306 @@
+#ifndef __CHEBY__TILEVEIL_REGS__H__
+#define __CHEBY__TILEVEIL_REGS__H__
+
+#define TILEVEIL_REGS_SIZE 4096 /* 0x1000 = 4KB */
+
+/* REG ID */
+#define TILEVEIL_REGS_ID 0x0UL
+#define TILEVEIL_REGS_ID_PRESET 0x54494c45UL
+
+/* REG CTRL */
+#define TILEVEIL_REGS_CTRL 0x4UL
+#define TILEVEIL_REGS_CTRL_ENABLE 0x1UL
+#define TILEVEIL_REGS_CTRL_ENABLE_MASK 0x1UL
+#define TILEVEIL_REGS_CTRL_ENABLE_SHIFT 0
+#define TILEVEIL_REGS_CTRL_MODE 0x2UL
+#define TILEVEIL_REGS_CTRL_MODE_MASK 0x2UL
+#define TILEVEIL_REGS_CTRL_MODE_SHIFT 1
+#define TILEVEIL_REGS_CTRL_BYPASS 0x4UL
+#define TILEVEIL_REGS_CTRL_BYPASS_MASK 0x4UL
+#define TILEVEIL_REGS_CTRL_BYPASS_SHIFT 2
+#define TILEVEIL_REGS_CTRL_MODE_SEL_MASK 0x30UL
+#define TILEVEIL_REGS_CTRL_MODE_SEL_SHIFT 4
+
+/* REG STATUS */
+#define TILEVEIL_REGS_STATUS 0x8UL
+
+/* REG GEOM_W */
+#define TILEVEIL_REGS_GEOM_W 0xcUL
+
+/* REG GEOM_H */
+#define TILEVEIL_REGS_GEOM_H 0x10UL
+
+/* REG BG_ENABLE */
+#define TILEVEIL_REGS_BG_ENABLE 0x14UL
+#define TILEVEIL_REGS_BG_ENABLE_BG0 0x1UL
+#define TILEVEIL_REGS_BG_ENABLE_BG0_MASK 0x1UL
+#define TILEVEIL_REGS_BG_ENABLE_BG0_SHIFT 0
+#define TILEVEIL_REGS_BG_ENABLE_BG1 0x2UL
+#define TILEVEIL_REGS_BG_ENABLE_BG1_MASK 0x2UL
+#define TILEVEIL_REGS_BG_ENABLE_BG1_SHIFT 1
+#define TILEVEIL_REGS_BG_ENABLE_BG0_TILE16 0x10UL
+#define TILEVEIL_REGS_BG_ENABLE_BG0_TILE16_MASK 0x10UL
+#define TILEVEIL_REGS_BG_ENABLE_BG0_TILE16_SHIFT 4
+#define TILEVEIL_REGS_BG_ENABLE_BG1_TILE16 0x20UL
+#define TILEVEIL_REGS_BG_ENABLE_BG1_TILE16_MASK 0x20UL
+#define TILEVEIL_REGS_BG_ENABLE_BG1_TILE16_SHIFT 5
+
+/* REG SPRITE_CTRL */
+#define TILEVEIL_REGS_SPRITE_CTRL 0x18UL
+#define TILEVEIL_REGS_SPRITE_CTRL_ENABLE 0x1UL
+#define TILEVEIL_REGS_SPRITE_CTRL_ENABLE_MASK 0x1UL
+#define TILEVEIL_REGS_SPRITE_CTRL_ENABLE_SHIFT 0
+
+/* REG SPR_PAT_BASE */
+#define TILEVEIL_REGS_SPR_PAT_BASE 0x1cUL
+
+/* REG BG0 */
+#define TILEVEIL_REGS_BG0 0x20UL
+#define ADDR_MASK_TILEVEIL_REGS_BG0 0xfe0UL
+#define ADDR_FMASK_TILEVEIL_REGS_BG0 0xfe0UL
+#define TILEVEIL_REGS_BG0_SIZE 32 /* 0x20 */
+
+/* REG MAP_BASE */
+#define TILEVEIL_REGS_BG0_MAP_BASE 0x20UL
+#define TILEVEIL_REGS_BG0_MAP_BASE_INDEX_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_MAP_BASE_INDEX_SHIFT 0
+
+/* REG PAT_BASE */
+#define TILEVEIL_REGS_BG0_PAT_BASE 0x24UL
+#define TILEVEIL_REGS_BG0_PAT_BASE_OFFSET_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_PAT_BASE_OFFSET_SHIFT 0
+
+/* REG SCROLL_X */
+#define TILEVEIL_REGS_BG0_SCROLL_X 0x28UL
+#define TILEVEIL_REGS_BG0_SCROLL_X_SCROLL_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_SCROLL_X_SCROLL_SHIFT 0
+
+/* REG SCROLL_Y */
+#define TILEVEIL_REGS_BG0_SCROLL_Y 0x2cUL
+#define TILEVEIL_REGS_BG0_SCROLL_Y_SCROLL_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_SCROLL_Y_SCROLL_SHIFT 0
+
+/* REG MAP_W */
+#define TILEVEIL_REGS_BG0_MAP_W 0x30UL
+#define TILEVEIL_REGS_BG0_MAP_W_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_MAP_W_VALUE_SHIFT 0
+
+/* REG MAP_H */
+#define TILEVEIL_REGS_BG0_MAP_H 0x34UL
+#define TILEVEIL_REGS_BG0_MAP_H_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_MAP_H_VALUE_SHIFT 0
+
+/* REG STRIDE */
+#define TILEVEIL_REGS_BG0_STRIDE 0x38UL
+#define TILEVEIL_REGS_BG0_STRIDE_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG0_STRIDE_VALUE_SHIFT 0
+
+/* REG ALPHA */
+#define TILEVEIL_REGS_BG0_ALPHA 0x3cUL
+#define TILEVEIL_REGS_BG0_ALPHA_ALPHA_MASK 0xffUL
+#define TILEVEIL_REGS_BG0_ALPHA_ALPHA_SHIFT 0
+
+/* REG BG1 */
+#define TILEVEIL_REGS_BG1 0x40UL
+#define ADDR_MASK_TILEVEIL_REGS_BG1 0xfe0UL
+#define ADDR_FMASK_TILEVEIL_REGS_BG1 0xfe0UL
+#define TILEVEIL_REGS_BG1_SIZE 32 /* 0x20 */
+
+/* REG MAP_BASE */
+#define TILEVEIL_REGS_BG1_MAP_BASE 0x40UL
+#define TILEVEIL_REGS_BG1_MAP_BASE_INDEX_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_MAP_BASE_INDEX_SHIFT 0
+
+/* REG PAT_BASE */
+#define TILEVEIL_REGS_BG1_PAT_BASE 0x44UL
+#define TILEVEIL_REGS_BG1_PAT_BASE_OFFSET_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_PAT_BASE_OFFSET_SHIFT 0
+
+/* REG SCROLL_X */
+#define TILEVEIL_REGS_BG1_SCROLL_X 0x48UL
+#define TILEVEIL_REGS_BG1_SCROLL_X_SCROLL_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_SCROLL_X_SCROLL_SHIFT 0
+
+/* REG SCROLL_Y */
+#define TILEVEIL_REGS_BG1_SCROLL_Y 0x4cUL
+#define TILEVEIL_REGS_BG1_SCROLL_Y_SCROLL_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_SCROLL_Y_SCROLL_SHIFT 0
+
+/* REG MAP_W */
+#define TILEVEIL_REGS_BG1_MAP_W 0x50UL
+#define TILEVEIL_REGS_BG1_MAP_W_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_MAP_W_VALUE_SHIFT 0
+
+/* REG MAP_H */
+#define TILEVEIL_REGS_BG1_MAP_H 0x54UL
+#define TILEVEIL_REGS_BG1_MAP_H_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_MAP_H_VALUE_SHIFT 0
+
+/* REG STRIDE */
+#define TILEVEIL_REGS_BG1_STRIDE 0x58UL
+#define TILEVEIL_REGS_BG1_STRIDE_VALUE_MASK 0xffffUL
+#define TILEVEIL_REGS_BG1_STRIDE_VALUE_SHIFT 0
+
+/* REG ALPHA */
+#define TILEVEIL_REGS_BG1_ALPHA 0x5cUL
+#define TILEVEIL_REGS_BG1_ALPHA_ALPHA_MASK 0xffUL
+#define TILEVEIL_REGS_BG1_ALPHA_ALPHA_SHIFT 0
+
+/* REG CLUT_WR */
+#define TILEVEIL_REGS_CLUT_WR 0x100UL
+
+/* REG CLUT_DATA */
+#define TILEVEIL_REGS_CLUT_DATA 0x104UL
+
+/* REG MAP_WR */
+#define TILEVEIL_REGS_MAP_WR 0x200UL
+
+/* REG MAP_DATA */
+#define TILEVEIL_REGS_MAP_DATA 0x204UL
+
+/* REG PAT_WR */
+#define TILEVEIL_REGS_PAT_WR 0x300UL
+
+/* REG PAT_DATA */
+#define TILEVEIL_REGS_PAT_DATA 0x304UL
+
+/* REG OAM_WR */
+#define TILEVEIL_REGS_OAM_WR 0x400UL
+
+/* REG OAM_DATA */
+#define TILEVEIL_REGS_OAM_DATA 0x404UL
+
+/* REG OAM_ATTR_WR */
+#define TILEVEIL_REGS_OAM_ATTR_WR 0x408UL
+
+/* REG OAM_ATTR_DATA */
+#define TILEVEIL_REGS_OAM_ATTR_DATA 0x40cUL
+
+#ifndef __ASSEMBLER__
+struct tileveil_regs {
+  /* [0x0]: REG (ro) */
+  uint32_t ID;
+
+  /* [0x4]: REG (rw) */
+  uint32_t CTRL;
+
+  /* [0x8]: REG (ro) */
+  uint32_t STATUS;
+
+  /* [0xc]: REG (rw) */
+  uint32_t GEOM_W;
+
+  /* [0x10]: REG (rw) */
+  uint32_t GEOM_H;
+
+  /* [0x14]: REG (rw) */
+  uint32_t BG_ENABLE;
+
+  /* [0x18]: REG (rw) */
+  uint32_t SPRITE_CTRL;
+
+  /* [0x1c]: REG (rw) */
+  uint32_t SPR_PAT_BASE;
+
+  /* [0x20]: BLOCK */
+  struct BG0 {
+    /* [0x0]: REG (rw) */
+    uint32_t MAP_BASE;
+
+    /* [0x4]: REG (rw) */
+    uint32_t PAT_BASE;
+
+    /* [0x8]: REG (rw) */
+    uint32_t SCROLL_X;
+
+    /* [0xc]: REG (rw) */
+    uint32_t SCROLL_Y;
+
+    /* [0x10]: REG (rw) */
+    uint32_t MAP_W;
+
+    /* [0x14]: REG (rw) */
+    uint32_t MAP_H;
+
+    /* [0x18]: REG (rw) */
+    uint32_t STRIDE;
+
+    /* [0x1c]: REG (rw) */
+    uint32_t ALPHA;
+  } BG0;
+
+  /* [0x40]: BLOCK */
+  struct BG1 {
+    /* [0x0]: REG (rw) */
+    uint32_t MAP_BASE;
+
+    /* [0x4]: REG (rw) */
+    uint32_t PAT_BASE;
+
+    /* [0x8]: REG (rw) */
+    uint32_t SCROLL_X;
+
+    /* [0xc]: REG (rw) */
+    uint32_t SCROLL_Y;
+
+    /* [0x10]: REG (rw) */
+    uint32_t MAP_W;
+
+    /* [0x14]: REG (rw) */
+    uint32_t MAP_H;
+
+    /* [0x18]: REG (rw) */
+    uint32_t STRIDE;
+
+    /* [0x1c]: REG (rw) */
+    uint32_t ALPHA;
+  } BG1;
+
+  /* padding to: 256 Bytes */
+  uint32_t __padding_0[40];
+
+  /* [0x100]: REG (wo) */
+  uint32_t CLUT_WR;
+
+  /* [0x104]: REG (wo) */
+  uint32_t CLUT_DATA;
+
+  /* padding to: 512 Bytes */
+  uint32_t __padding_1[62];
+
+  /* [0x200]: REG (wo) */
+  uint32_t MAP_WR;
+
+  /* [0x204]: REG (wo) */
+  uint32_t MAP_DATA;
+
+  /* padding to: 768 Bytes */
+  uint32_t __padding_2[62];
+
+  /* [0x300]: REG (wo) */
+  uint32_t PAT_WR;
+
+  /* [0x304]: REG (wo) */
+  uint32_t PAT_DATA;
+
+  /* padding to: 1024 Bytes */
+  uint32_t __padding_3[62];
+
+  /* [0x400]: REG (wo) */
+  uint32_t OAM_WR;
+
+  /* [0x404]: REG (wo) */
+  uint32_t OAM_DATA;
+
+  /* [0x408]: REG (wo) */
+  uint32_t OAM_ATTR_WR;
+
+  /* [0x40c]: REG (wo) */
+  uint32_t OAM_ATTR_DATA;
+
+  /* padding to: 4096 Bytes */
+  uint32_t __padding_4[764];
+};
+#endif /* !__ASSEMBLER__*/
+
+#endif /* __CHEBY__TILEVEIL_REGS__H__ */

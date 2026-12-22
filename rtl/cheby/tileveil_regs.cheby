@@ -1,0 +1,359 @@
+# tileveil_regs.cheby — compact CSR map for the TileVeil overlay core.
+#
+# Regenerate with rtl/cheby/gen_regs.sh. Mirrors sim/include/tileveil_regmap.hpp.
+
+memory-map:
+  bus: axi4-lite-32
+  name: tileveil_regs
+  description: TileVeil AXI4-Lite register map
+  size: 0x1000
+  x-hdl:
+    bus-granularity: byte
+  children:
+    # --- Identity / control / geometry -----------------------------------
+    - reg:
+        name: ID
+        description: Identity register (read-only, ASCII "TILE" ID)
+        address: 0x00
+        width: 32
+        access: ro
+        preset: 0x54494C45
+        x-hdl:
+          type: const
+    - reg:
+        name: CTRL
+        description: Control register
+        address: 0x04
+        width: 32
+        access: rw
+        children:
+          - field:
+              name: ENABLE
+              description: Core enable
+              range: 0
+          - field:
+              name: MODE
+              description: 0 = generate, 1 = overlay
+              range: 1
+          - field:
+              name: BYPASS
+              description: Overlay bypass (pass base stream)
+              range: 2
+          - field:
+              name: MODE_SEL
+              description: "EXT mode select: 0=mode8 1=mode9 2=mode10 3=mode11"
+              range: 5-4
+    - reg:
+        name: STATUS
+        description: Status (active/busy/frame toggle)
+        address: 0x08
+        width: 32
+        access: ro
+    - reg:
+        name: GEOM_W
+        description: Active width in pixels
+        address: 0x0C
+        width: 32
+        access: rw
+    - reg:
+        name: GEOM_H
+        description: Active height in lines
+        address: 0x10
+        width: 32
+        access: rw
+    - reg:
+        name: BG_ENABLE
+        description: BG layer enables and 16x16 tile selects
+        address: 0x14
+        width: 32
+        access: rw
+        children:
+          - field:
+              name: BG0
+              description: Layer 0 enable
+              range: 0
+          - field:
+              name: BG1
+              description: Layer 1 enable (mode 9)
+              range: 1
+          - field:
+              name: BG0_TILE16
+              description: Layer 0 16x16 tiles (mode 11)
+              range: 4
+          - field:
+              name: BG1_TILE16
+              description: Layer 1 16x16 tiles
+              range: 5
+    - reg:
+        name: SPRITE_CTRL
+        description: Sprite control
+        address: 0x18
+        width: 32
+        access: rw
+        children:
+          - field:
+              name: ENABLE
+              description: Sprite layer enable
+              range: 0
+    - reg:
+        name: SPR_PAT_BASE
+        description: Sprite pattern byte base (8-byte aligned)
+        address: 0x1C
+        width: 32
+        access: rw
+
+    # --- Per-layer config blocks (0x20 stride) ----------------------------
+    - block:
+        name: BG0
+        address: 0x20
+        align: false
+        size: 0x20
+        children:
+          - reg:
+              name: MAP_BASE
+              description: Tilemap entry base index
+              address: 0x00
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: INDEX
+                    range: 15-0
+          - reg:
+              name: PAT_BASE
+              description: Pattern RAM byte base offset (8-byte aligned)
+              address: 0x04
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: OFFSET
+                    range: 15-0
+          - reg:
+              name: SCROLL_X
+              description: Horizontal scroll (signed 16-bit pixels)
+              address: 0x08
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: SCROLL
+                    range: 15-0
+          - reg:
+              name: SCROLL_Y
+              description: Vertical scroll (signed 16-bit pixels)
+              address: 0x0C
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: SCROLL
+                    range: 15-0
+          - reg:
+              name: MAP_W
+              description: Map width in tiles
+              address: 0x10
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: MAP_H
+              description: Map height in tiles
+              address: 0x14
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: STRIDE
+              description: Map row stride in entries (0 => MAP_W)
+              address: 0x18
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: ALPHA
+              description: Layer alpha (0..255)
+              address: 0x1C
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: ALPHA
+                    range: 7-0
+    - block:
+        name: BG1
+        address: 0x40
+        align: false
+        size: 0x20
+        children:
+          - reg:
+              name: MAP_BASE
+              description: Tilemap entry base index
+              address: 0x00
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: INDEX
+                    range: 15-0
+          - reg:
+              name: PAT_BASE
+              description: Pattern RAM byte base offset (8-byte aligned)
+              address: 0x04
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: OFFSET
+                    range: 15-0
+          - reg:
+              name: SCROLL_X
+              description: Horizontal scroll (signed 16-bit pixels)
+              address: 0x08
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: SCROLL
+                    range: 15-0
+          - reg:
+              name: SCROLL_Y
+              description: Vertical scroll (signed 16-bit pixels)
+              address: 0x0C
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: SCROLL
+                    range: 15-0
+          - reg:
+              name: MAP_W
+              description: Map width in tiles
+              address: 0x10
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: MAP_H
+              description: Map height in tiles
+              address: 0x14
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: STRIDE
+              description: Map row stride in entries (0 => MAP_W)
+              address: 0x18
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: VALUE
+                    range: 15-0
+          - reg:
+              name: ALPHA
+              description: Layer alpha (0..255)
+              address: 0x1C
+              width: 32
+              access: rw
+              children:
+                - field:
+                    name: ALPHA
+                    range: 7-0
+
+    # --- Write apertures ---------------------------------------------------
+    - reg:
+        name: CLUT_WR
+        description: Palette aperture index
+        address: 0x100
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: CLUT_DATA
+        description: Palette aperture data {alpha8, RGB888}
+        address: 0x104
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: MAP_WR
+        description: Tilemap aperture index
+        address: 0x200
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: MAP_DATA
+        description: Tilemap aperture data (16-bit entry)
+        address: 0x204
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: PAT_WR
+        description: Pattern aperture byte index
+        address: 0x300
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: PAT_DATA
+        description: Pattern aperture data (8-bit)
+        address: 0x304
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: OAM_WR
+        description: OAM XY/tile aperture index
+        address: 0x400
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: OAM_DATA
+        description: OAM XY/tile data {tile, y[11:0], x[11:0]}
+        address: 0x404
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: OAM_ATTR_WR
+        description: OAM attribute aperture index
+        address: 0x408
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
+    - reg:
+        name: OAM_ATTR_DATA
+        description: OAM attribute data
+        address: 0x40C
+        width: 32
+        access: wo
+        x-hdl:
+          write-strobe: true
