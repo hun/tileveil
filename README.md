@@ -168,9 +168,9 @@ Headless screenshot dump:
 
 | Menu — mode 9, two 4bpp layers | Measure — mode 11, 8bpp |
 |---|---|
-| ![menu](docs/images/menu.png) | ![measure](docs/images/measure.png) |
+| ![menu](docs/images/menu.png) | ![measure](docs/images/measure.gif) |
 | **Sprites — 8×8/16×16, flips, palettes** | **Sparse 16×16 overlay over video** |
-| ![sprites](docs/images/sprites.png) | ![overlay](docs/images/overlay.png) |
+| ![sprites](docs/images/sprites.gif) | ![overlay](docs/images/overlay.png) |
 
 ## Core capabilities
 
