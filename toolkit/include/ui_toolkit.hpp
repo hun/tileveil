@@ -83,6 +83,12 @@ public:
         ui_palette_set(&ctx_, index, color);
         return UI_OK;
     }
+    int bg_palette_bank(int layer, int bank) {
+        return ui_bg_palette_bank(&ctx_, layer, bank);
+    }
+    int sprite_palette_bank(int bank) {
+        return ui_sprite_palette_bank(&ctx_, bank);
+    }
 
     ui_t &core() { return ctx_; }
     const ui_t &core() const { return ctx_; }

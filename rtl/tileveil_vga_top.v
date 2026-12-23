@@ -50,8 +50,9 @@ module tileveil_vga_top #(
     wire        m_axis_tlast;
 
     tileveil_top #(
-        .MAX_W       (MAX_W),
-        .LINE_ADDR_W (LINE_ADDR_W)
+        .MAX_W         (MAX_W),
+        .LINE_ADDR_W   (LINE_ADDR_W),
+        .GENERATE_ONLY (1)
     ) u_core (
         .aclk                (aclk),
         .areset_n            (areset_n),

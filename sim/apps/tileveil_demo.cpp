@@ -8,8 +8,9 @@
 //   Measure: arrows adjust frequency/amplitude, F1 hold/run, F2 auto/normal
 //   Sprites: arrows/WASD move slot 0, Enter flip, P palette, F1 run, F2 stop
 //   Overlay: arrows select, Enter/left-right toggle, WASD move crosshair
+//   B toggles upper palette banks (BG bank bits + global sprite bank)
 //   [ / ] or - / + scale, F or F5 toggle nearest/AA
-// Options: --screen menu|measure|sprites|overlay|all, --scale N,
+// Options: --help, --screen menu|measure|sprites|overlay|all, --scale N,
 //          --filter nearest|aa, --frames N, --headless, --dump FILE,
 //          --outdir DIR.
 
@@ -57,7 +58,35 @@ static int find_screen(const char* name) {
     return -1;
 }
 
+static void print_usage(std::FILE* out) {
+    std::fprintf(out,
+        "Usage: tileveil_demo [OPTIONS]\n"
+        "\n"
+        "Interactive and headless viewer for the TileVeil showcase panels.\n"
+        "\n"
+        "Options:\n"
+        "  -h, --help        Show this help and exit\n"
+        "  --screen NAME     Panel to show: menu, measure, sprites, overlay, or\n"
+        "                    all (headless all renders every panel). Default: menu\n"
+        "  --scale N         Integer output scale (default: 2 for 320x240 panels,\n"
+        "                    1 for 640x480)\n"
+        "  --filter MODE     Output scale filter: nearest or aa (default: nearest)\n"
+        "  --aa              Alias for --filter aa\n"
+        "  --nearest         Alias for --filter nearest\n"
+        "  --frames N        Interactive mode: render N frames, then exit\n"
+        "  --headless        Render PPM files without opening an SDL window\n"
+        "  --dump FILE       Headless single-panel PPM output path\n"
+        "  --outdir DIR      Headless --screen all output directory (default: .)\n");
+}
+
 int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--help") == 0 ||
+            std::strcmp(argv[i], "-h") == 0) {
+            print_usage(stdout);
+            return 0;
+        }
+    }
     int scale = 0;
     int max_frames = -1;
     bool headless = false;
@@ -103,6 +132,7 @@ int main(int argc, char** argv) {
                 Frame f;
                 TileVeilState st;
                 st.screen = kScreens[i].screen;
+                st.hi_pal = true;
                 render_tileveil_screen_with(backend, kScreens[i].screen, f, st);
                 const std::string path =
                     outdir + "/" + tileveil_screen_name(kScreens[i].screen) + ".ppm";
@@ -115,6 +145,7 @@ int main(int argc, char** argv) {
             Frame f;
             TileVeilState st;
             st.screen = kScreens[screen_idx].screen;
+            st.hi_pal = true;
             render_tileveil_screen_with(backend, kScreens[screen_idx].screen,
                                     f, st);
             write_ppm_filtered(f, dump, effective_scale(screen_idx), filter);
@@ -133,6 +164,7 @@ int main(int argc, char** argv) {
     int shown_idx = screen_idx;
     TileVeilState state;
     state.screen = kScreens[screen_idx].screen;
+    state.hi_pal = true;
     if (!disp.init(kScreens[shown_idx].title, kScreens[shown_idx].w,
                    kScreens[shown_idx].h, effective_scale(shown_idx), filter))
         return 1;
@@ -195,13 +227,15 @@ int main(int argc, char** argv) {
                 case SDLK_F2: key = TileVeilKey::F2; have_key = true; break;
                 case SDLK_F3: key = TileVeilKey::F3; have_key = true; break;
                 case SDLK_p: key = TileVeilKey::Palette; have_key = true; break;
+                case SDLK_b: key = TileVeilKey::Bank; have_key = true; break;
                 default: break;
             }
             if (!have_key) continue;
             if (e.key.repeat &&
                 (key == TileVeilKey::Enter || key == TileVeilKey::Back ||
                  key == TileVeilKey::F1 || key == TileVeilKey::F2 ||
-                 key == TileVeilKey::F3 || key == TileVeilKey::Palette)) {
+                 key == TileVeilKey::F3 || key == TileVeilKey::Palette ||
+                 key == TileVeilKey::Bank)) {
                 continue;
             }
             const TileVeilKeyResult kr = tileveil_handle_key(state, key);

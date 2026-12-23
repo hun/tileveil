@@ -117,20 +117,30 @@ tiles for generated waveform/plot cells.
 The default kits reproduce the four `tileveil_demo` showcase panels:
 
 - 4bpp 8×8: panel 9-slice, bars, radio/checkbox/arrows/LEDs, 52 glyph tiles,
-  cursor/marker/16×16 icon sprites.
+  cursor/marker/16×16 icon/palette-swatch sprites.
 - 8bpp 8×8: panels, graph background, bars, LEDs, 43 normal + 9 accent glyphs,
   marker sprite, leaving 53 tiles for waveform cells.
 - 16×16 overlay: panel 9-slice, 52 scaled glyph tiles, cursor and crosshair
   sprites; untouched map cells remain transparent tile 0.
 
-Palette indices for the default themes follow the showcase layouts:
+Palette indices for the default themes fill all 512 entries in the 4bpp and
+8bpp modes:
 
-- 4bpp: palette banks 1–7 select normal/title/selected/muted/green/amber/red
-  styles; sprite banks 8–15 hold four two-bank sprite sets.
-- 8bpp: palette entries 0–20 hold the UI theme; glyph tiles bake the panel
-  background color because the mode has one opaque layer.
-- Overlay: palette groups 1–7 carry alpha (170/235 default, 200/245 selected);
-  sprite palettes 8 and 10 hold the opaque cursor and translucent crosshair.
+- **4bpp:** lower bank 0 is a cool ramp (swatch/probe), banks 1–7 are the base
+  UI roles, and sprite banks 8–15 are eight distinct 16-color palettes. Upper
+  bank 16 is a thermal ramp, banks 17–23 are the ember UI role palettes
+  (gold/muted/green/amber/red), and sprite banks 24–31 are eight distinct
+  warm/vivid 16-color ramps.
+- **8bpp:** lower entries 0–20 are the base UI theme, 21–31 neutral UI ramp,
+  32–63 heat ramp, 64–95 aurora ramp, 96–127 dusk ramp, 128–131 marker, and
+  132–255 dusk ramp. Upper entries 256–287 are the ember UI theme, 288–319
+  heat ramp, 320–351 aurora ramp, and a 156-color spectrum at 352–383 plus
+  388–511 (384–387 remain the marker palette).
+- **Overlay:** lower groups 1–7 are blue-glass panels with alpha (170/235
+  default, 200/245 selected); upper groups 16–23 are color-coded ember glass
+  (normal/selected/gold/muted/success/warning/alert), and upper sprite banks
+  24–31 use the same eight distinct sprite ramps. Sprite banks 8 and 10 hold
+  the base cursor and translucent crosshair.
 
 ## Drawing and widgets
 
@@ -143,6 +153,9 @@ Palette indices for the default themes follow the showcase layouts:
   alignment, and accent-glyph selection.
 - `ui_sprite_set` writes OAM position/tile/palette and flip/size/behind flags;
   `ui_sprites_clear` disables all 32 slots.
+- `ui_bg_palette_bank(layer, 0..3)` selects the BG palette high bits (32
+  4bpp banks or lower/upper 256 for 8bpp); `ui_sprite_palette_bank(0..1)`
+  selects the global sprite palette half. `ui_palette_set` accepts 0..511.
 - `ui_enable_generate` / `ui_enable_overlay` write `CTRL`; `ui_commit` invokes
   the optional backend commit hook.
 
@@ -155,9 +168,12 @@ and update only the populated cells.
 Hardware notes:
 - The toolkit does not allocate a framebuffer; all drawing is emitted directly
   through the backend callback.
-- The current sprite attribute layout shares bit 4 between `UI_SPR_BEHIND` and
-  the palette LSB; avoid `UI_SPR_BEHIND` with ordinary sprite palette values
-  until that field layout is revised (see `docs/CSR.md`).
+- Sprite attributes use bits 0–8: enable, flips, size, palette bank (`7:4`),
+  and `UI_SPR_BEHIND` at bit 8 (see `docs/CSR.md`).
+- The palette is 512 entries; BG bank bits are in `BGn_ALPHA[9:8]` and the
+  global sprite palette half is `SPRITE_CTRL.PAL_BANK` (bit 1). Built-in themes
+  populate the upper half with calibration/spectrum ramps, ember UI roles and
+  eight distinct sprite palettes rather than duplicating the base palette.
 - A real FPGA integration supplies a backend that implements the same register
   offsets over AXI-Lite/MMIO and a stream/video sink; the Verilator `HwTileVeil`
   adapter is the reference implementation.
@@ -167,8 +183,9 @@ Hardware notes:
 `sim/tests/test_ui_toolkit.cpp` covers config geometry, tile/sprite allocator
 capacity and overflow, mock-backend register writes, all three default kits
 (including mode-11 dynamic tiles and mode-10 sparse overlay pass-through), and
-the C++ wrapper. `test_tileveil_screens` renders all four showcase panels through
-the toolkit and verifies pixel parity against the committed screenshots.
-`rtl_tileveil_toolkit` renders the same panels (plus modified/reused states) through
-`HwTileVeil` on Verilator and requires an exact pixel match with the golden
-model.
+the C++ wrapper. `test_tileveil_screens` renders all four showcase panels
+through the toolkit, checks key pixels, upper palette-bank behavior, alpha, and
+interactive redraws, and writes PPMs for visual inspection.
+`rtl_tileveil_toolkit` renders the same panels (plus modified/reused states)
+through `HwTileVeil` on Verilator and requires an exact pixel match with the
+golden model.

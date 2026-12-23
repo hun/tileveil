@@ -22,7 +22,7 @@ registers; `ID` is a constant.
 | `0x0C` | `GEOM_W` | RW | 0 | Active width in pixels, `1..MAX_W` |
 | `0x10` | `GEOM_H` | RW | 0 | Active height in lines, `1..MAX_H` (default max 4095) |
 | `0x14` | `BG_ENABLE` | RW | 0 | Layer enables and 16×16 selects |
-| `0x18` | `SPRITE_CTRL` | RW | 0 | bit0 sprite layer enable |
+| `0x18` | `SPRITE_CTRL` | RW | 0 | bit0 sprite layer enable, bit1 global sprite palette bank |
 | `0x1C` | `SPR_PAT_BASE` | RW | 0 | Sprite pattern byte base; low 3 bits forced to 0 |
 
 ### `CTRL`
@@ -44,9 +44,10 @@ RAMs or geometry.
 | 0 | `BG0` | Enable layer 0 |
 | 1 | `BG1` | Enable layer 1 (mode 9 only) |
 | 4 | `BG0_TILE16` | Select 16×16 tiles on layer 0 (mode 11) |
-| 5 | `BG1_TILE16` | Select 16×16 tiles on layer 1 (mode 11) |
+| 5 | `BG1_TILE16` | Reserved/ignored (mode 11 is single-layer) |
 
-Mode 10 always uses 16×16 4bpp tiles; modes 8 and 9 use 8×8 4bpp tiles.
+Mode 10 always uses 16×16 4bpp tiles on layer 0; modes 8 and 9 use 8×8 4bpp
+tiles.
 
 ## Per-layer blocks
 
@@ -61,7 +62,7 @@ Each layer has eight 16-bit registers at a 0x20-byte stride:
 | `+0x10` | `MAP_W` | Map width in tiles |
 | `+0x14` | `MAP_H` | Map height in tiles |
 | `+0x18` | `STRIDE` | Map row stride in entries; `0` means `MAP_W` |
-| `+0x1C` | `ALPHA` | Layer alpha `0..255` |
+| `+0x1C` | `ALPHA` | bits7:0 layer alpha `0..255`; bits9:8 `PAL_BANK` high palette-bank bits |
 
 ## Write apertures
 
@@ -72,7 +73,7 @@ index still increments. Index values are not masked.
 
 | Index / data offsets | Name | Entry memory | Data format |
 |---|---|---|---|
-| `0x100` / `0x104` | `CLUT_WR` / `CLUT_DATA` | 256 entries | `{alpha8, R[7:0], G[7:0], B[7:0]}` |
+| `0x100` / `0x104` | `CLUT_WR` / `CLUT_DATA` | 512 entries | `{alpha8, R[7:0], G[7:0], B[7:0]}` |
 | `0x200` / `0x204` | `MAP_WR` / `MAP_DATA` | 8192 entries | 16-bit tilemap entry (`MAP_DATA[15:0]`) |
 | `0x300` / `0x304` | `PAT_WR` / `PAT_DATA` | 8192 bytes | 8-bit pattern byte (`PAT_DATA[7:0]`) |
 | `0x400` / `0x404` | `OAM_WR` / `OAM_DATA` | 32 entries | `{tile[7:0], Y[11:0], X[11:0]}` |
@@ -95,9 +96,20 @@ Map entries are 16 bits wide, matching EXT-style tilemap entries:
 | 15 | `VFLIP` | Vertical flip |
 
 Tile code `0` is the sparse-overlay fast path: no pattern or palette read is
-performed for that cell. For 4bpp tiles, the palette index is
-`PAL * 16 + pixel`. For 8bpp mode 11, the tilemap palette field is ignored and
-the 8-bit pixel value indexes the 256-entry palette directly.
+performed for that cell.
+
+Palette bank bits come from the per-layer `ALPHA` register (`BGn_ALPHA[9:8]`,
+two bits per layer) and extend the map entry palette field:
+
+- **4bpp:** 9-bit palette index
+  `{BGn_PAL_BANK[1:0], MAP.PAL[2:0], pixel[3:0]}` — 32 banks of 16 colors
+  (512 entries).
+- **8bpp mode 11:** 9-bit palette index `{BGn_PAL_BANK[0], pixel[7:0]}` — the
+  layer selects the lower or upper 256 entries; `MAP.PAL` and `PAL_BANK[1]`
+  are ignored.
+- **Sprites:** 9-bit palette index
+  `{SPRITE_CTRL.PAL_BANK, OAM_ATTR.PAL[3:0], pixel[3:0]}` — the global
+  `PAL_BANK` selects the lower or upper 256 entries for all sprites.
 
 ### Pattern RAM packing
 
@@ -129,17 +141,14 @@ Patterns are packed in pixel order, **MSB first**, with 8 pixels per row:
 | 1 | `HFLIP` | Horizontal flip |
 | 2 | `VFLIP` | Vertical flip |
 | 3 | `SIZE16` | `0` = 8×8, `1` = 16×16 |
-| 4 | `BEHIND` | Draw behind BG layers |
 | 7:4 | `PAL` | 4-bit sprite palette bank |
+| 8 | `BEHIND` | Draw behind BG layers |
+| 31:9 | — | Reserved, ignored (not stored) |
 
 Sprite pixel value `0` is transparent (color key). Lower OAM index overwrites
 higher OAM index when sprites overlap. Palette entries provide sprite alpha via
-their alpha byte.
-
-> Note: In this revision bit 4 is both `BEHIND` and the palette bank LSB.
-> Setting a palette value with bit 4 set also asserts `BEHIND`, and setting
-> `BEHIND` flips the palette LSB. Avoid `BEHIND` with ordinary palette values
-> until this field allocation is revised.
+their alpha byte. `SPRITE_CTRL.PAL_BANK` selects the lower or upper 256 palette
+entries for all sprites; per-sprite palette selection remains 4 bits.
 
 ## Status and busy behavior
 

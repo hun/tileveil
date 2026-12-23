@@ -15,11 +15,11 @@ Supported display formats are the EXT-style modes 8–11:
 | 8 | 1 | 4bpp | 8×8 |
 | 9 | 2 | 4bpp | 8×8 |
 | 10 | 1 | 4bpp | 16×16 |
-| 11 | 1 | 8bpp | 8×8 or 16×16 selectable per layer |
+| 11 | 1 | 8bpp | 8×8 or 16×16 selectable (BG0) |
 
 Each layer has programmable map base, pattern base, map width/height, row
 stride, signed scroll X/Y, tile flips, priority, and 8-bit layer alpha. A
-256-entry RGBA palette supplies RGB888 plus 8-bit alpha. Up to 32 4bpp sprites
+512-entry RGBA palette supplies RGB888 plus 8-bit alpha. Up to 32 4bpp sprites
 (8×8 or 16×16) provide cursors, markers, and small UI icons.
 
 Out of scope: SNES modes 0–7, mode 7, offset-per-tile, mosaic, windows, color
@@ -34,7 +34,7 @@ timing/PLL block.
                                          ▼
                     ┌──────────────────────────────────────────┐
                     │ map RAM 8192×16   pattern RAM 1024×64    │
-                    │ palette RAM 256×32   OAM 32×32 + 32×32  │
+                    │ palette RAM 512×32   OAM 32×32 + 32×9   │
                     └─────────────────────┬────────────────────┘
                                           │ read ports
  AXI4-Stream base ────────────────────────┤
@@ -63,16 +63,22 @@ alter the core.
 |---|---:|---|
 | Map RAM | 8192 × 16-bit (16 KB) | Tilemap entries |
 | Pattern RAM | 8192 bytes (8 KB), 1024 × 64-bit words | Packed 4bpp/8bpp tile patterns |
-| Palette RAM | 256 × 32-bit | `{alpha8, RGB888}` |
+| Palette RAM | 512 × 32-bit | `{alpha8, RGB888}` |
 | OAM XY/tile | 32 × 32-bit | `{tile8, signed_y12, signed_x12}` |
-| OAM attributes | 32 × 32-bit | enable/flip/size/behind/palette |
-| Line buffers | 2 × `MAX_W` × 32-bit | `{alpha8, RGB888}` composed lines |
-| Sprite line RAM | `MAX_W` × 24-bit | line tag, behind, palette, 4-bit pixel |
+| OAM attributes | 32 × 9-bit | enable/flip/size/palette/behind |
+| Line buffers | 2 × `MAX_W` × 32-bit (24-bit if `GENERATE_ONLY`) | `{alpha8, RGB888}` composed lines |
+| Sprite line RAM | 2 × `MAX_W` × 9-bit | double-buffered: behind, palette, 4-bit pixel |
 
 The default `MAX_W` is 1920, which covers a 1080p active width; line storage is
-two lines, not a frame. `tileveil_ram_sdp` is the single inference point for
-the core's RAMs: registered write request and synchronous read output. Pattern
-and palette reads are skipped for transparent tile map entries.
+two lines, not a frame. Setting `GENERATE_ONLY=1` on `tileveil_top` (or using
+`tileveil_vga_top`) drops the per-pixel line alpha and stores 24-bit RGB lines.
+`tileveil_ram_sdp` wraps the SDP BRAMs (map, palette, line buffers, sprite
+line, and OAM) with registered write request and synchronous read output;
+`tileveil_pattern_ram` provides the 64-bit pattern RAM with byte write enables.
+Pattern and palette reads are skipped for transparent tile map entries.
+
+See [RAM sizing and efficiency](RAM.md) for block counts, per-vendor width
+granularity, port utilization, and sizing tradeoffs.
 
 The software-visible register block and aperture formats are documented in
 [CSR.md](CSR.md).
@@ -127,14 +133,16 @@ mostly empty 1080p overlay inexpensive.
 ## Sprites
 
 Sprites are scanned per output line in reverse OAM index order; lower OAM
-indices overwrite higher indices, giving slot order priority. A 12-bit line tag
-avoids clearing the full sprite line RAM every line. Sprite pixels with pattern
-value `0` are transparent. Sprite palettes come from the same 256-entry palette
-RAM and support per-entry alpha.
+indices overwrite higher indices, giving slot order priority. The sprite line
+RAM is double-buffered: the inactive bank is cleared during line emission, so
+no per-pixel line tag is stored. Sprite pixels with pattern value `0` are
+transparent. Sprite palettes come from the same 512-entry palette RAM and
+support per-entry alpha; `SPRITE_CTRL.PAL_BANK` selects the lower or upper
+256-entry half globally.
 
 Each sprite is 4bpp and 8×8 or 16×16. OAM X/Y are signed 12-bit coordinates, so
-sprites can be partially off-screen. The full field layout and the current
-attribute-bit overlap caveat are in [CSR.md](CSR.md).
+sprites can be partially off-screen. The full field layout is in
+[CSR.md](CSR.md).
 
 ## Output and streaming
 
@@ -168,23 +176,25 @@ fixed 640×480 VGA timing and line storage for standalone demos; see
   and the Verilator RTL backend (`HwTileVeil`).
 - `sim/include/tileveil_screens.hpp` builds four interactive showcase panels
   used by `tileveil_demo` and the HIL tests: menu, measurement, sprites, and
-  sparse overlay.
+  sparse overlay; `B` switches them between base and upper palette banks, and
+  the SDL/HIL demo renders the upper-bank theme by default. The panels exercise
+  the full 512-entry palette: bank swatches, heat/aurora waveform ramps, a
+  156-entry spectrum strip and eight upper sprite palettes.
 
 See [toolkit/README.md](../toolkit/README.md) for toolkit profiles and API
 details.
 
 ## Constraints and known limits
 
-- **Single bank:** one map RAM and one palette RAM; there are no page-flip
-  banks. Reconfigure or update assets while the core is disabled or within
-  vertical blanking.
+- **Single working set:** one map RAM and one palette RAM with no page-flip
+  banks (palette-index bank bits select entries inside that single palette).
+  Reconfigure or update assets while the core is disabled or within vertical
+  blanking.
 - **CPU loading only:** asset writes go through the apertures; there is no DMA
   or stream loader in this revision.
 - **Stream timing only:** HSYNC/VSYNC/DE timing and CDC are external for the
   core. The VGA bridge is a generation-only demo, not a general video timing
   block.
-- **Sprite attribute quirk:** bit 4 is shared by `BEHIND` and the palette bank
-  LSB in this revision; see [CSR.md](CSR.md).
 - **Resolution:** `MAX_W` defaults to 1920 and can be reduced at synthesis;
   active height is constrained by register width and internal geometry checks.
 - **No gamedev extras:** no rotation, scaling, mosaic, windows, effects, or
@@ -192,18 +202,19 @@ details.
 
 ## Reference implementation results
 
-Core-only synthesis/implementation on Artix-7 (`xc7a35tcsg324-1`) at 148.5 MHz
-(6.734 ns target) using `fpga/synth_artix7.tcl`:
+Core-only synthesis on Artix-7 (`xc7a35tcsg324-1`) with Yosys
+`synth_xilinx -family xc7` (default `MAX_W=1920` core, no place-and-route):
 
 | Metric | Result |
 |---|---:|
-| LUTs | 3570 |
-| FFs | 3552 |
-| BRAM tiles | 12 |
+| LUT2–LUT6 cells | 4,019 |
+| FFs | 3,991 |
+| BRAM | 11 × RAMB36E1 + 1 × RAMB18E1 (23 × 18 Kb equivalent) |
+| Distributed RAM | 30 × RAM32M |
 | DSPs | 0 |
-| Routed setup WNS | +0.105 ns |
-| Routed hold WNS | +0.083 ns |
-| Failing endpoints | 0 |
+
+Run `fpga/synth_artix7.tcl` in Vivado for current place-and-route utilization
+and timing closure; routed WNS has not been rerun for this RTL revision.
 
 The sparse 1920×1080 overlay test completes in 2,089,623 cycles/frame, within
 the 2,376,000-cycle budget for a 1080p60 line period (2200 clocks × 1080 lines

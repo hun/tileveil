@@ -18,7 +18,8 @@ I/O.
   X/Y, flips, palettes, color-key transparency, priority, and alpha.
 - **C11 UI toolkit:** tile-native API (optional C++ wrapper) emitting
   tilemaps, tiles, palettes, and OAM sprites through one register callback.
-- **Portable RTL:** Verilog-2001, single SDP BRAM inference point, zero DSPs.
+- **Portable RTL:** Verilog-2001, SDP BRAM inference wrappers, zero DSPs.
+  See [RAM sizing and efficiency](docs/RAM.md) for utilization and vendor mapping.
 - **Generation demo output:** optional 640×480 VGA bridge at ~25 MHz.
 
 ## Documentation
@@ -28,25 +29,29 @@ I/O.
 - [CSR and memory map](docs/CSR.md) — AXI4-Lite registers, apertures, tile and
   sprite entry formats.
 - [VGA demo bridge](docs/VGA_DEMO.md) — generation-only 640×480 output wrapper.
+- [RAM sizing and efficiency](docs/RAM.md) — vendor granularity, utilization,
+  port use, and sizing tips.
 - [UI toolkit](toolkit/README.md) — C/C++ API, profiles, widgets, and resource
   budgets.
 
 ## Reference implementation
 
-The TileVeil core has been simulated against a golden model and implemented on
-Artix-7 (`xc7a35tcsg324-1`) at 148.5 MHz:
+The TileVeil core has been simulated against a golden model and has an
+Artix-7 out-of-context implementation flow. Current RTL synthesis for
+`xc7a35tcsg324-1` (default core, `MAX_W=1920`) with Yosys
+`synth_xilinx -family xc7`:
 
 | Metric | Result |
 |---|---:|
-| LUTs | 3570 |
-| FFs | 3552 |
-| BRAM tiles | 12 |
+| LUT2–LUT6 cells | 4,019 |
+| FFs | 3,991 |
+| BRAM | 11 × RAMB36E1 + 1 × RAMB18E1 (23 × 18 Kb equivalent) |
+| Distributed RAM | 30 × RAM32M |
 | DSPs | 0 |
-| Routed setup WNS | +0.105 ns |
-| Routed hold WNS | +0.083 ns |
-| Failing endpoints | 0 |
 
-A sparse 1920×1080 overlay runs in 2,089,623 cycles/frame, within the
+Place-and-route timing was not rerun after the palette and sprite-line RAM
+changes; run `fpga/synth_artix7.tcl` in Vivado for current routed WNS. A sparse
+1920×1080 overlay runs in 2,089,623 cycles/frame, within the
 1080×2200 = 2,376,000-cycle 1080p60 line budget. The optional VGA bridge is not
 included in the core resource numbers above.
 
@@ -116,6 +121,7 @@ Tests:
 
 ```sh
 # Golden model backend
+./build/sim/tileveil_demo --help
 ./build/sim/tileveil_demo
 ./build/sim/tileveil_demo --screen overlay
 ./build/sim/tileveil_demo --screen measure --scale 3 --aa
@@ -127,9 +133,11 @@ Tests:
 
 Controls:
 
-- **Common:** `1`–`4` or Tab/Shift+Tab switch panels; `[`/`]` or `-`/`+` scale
-  (`x1`–`x4`); `f`/`F5` toggles nearest/anti-aliased bilinear; `Esc`/`Q` quits.
-  `F3`/Backspace returns to Menu from sub-panels; on Menu it quits.
+- **Common:** `1`–`4` or Tab/Shift+Tab switch panels; `B` toggles the base and
+  upper palette banks (BG bank bits plus the global sprite bank);
+  `[`/`]` or `-`/`+` scale (`x1`–`x4`); `f`/`F5` toggles nearest/anti-aliased
+  bilinear; `Esc`/`Q` quits. `F3`/Backspace returns to Menu from sub-panels;
+  on Menu it quits.
 - **Menu:** arrows/WASD move selection; Left/Right/Enter/F2 cycle the value;
   F1 toggles RUN/HOLD.
 - **Measure:** Left/Right changes frequency; Up/Down changes amplitude;
@@ -139,6 +147,14 @@ Controls:
 - **Overlay:** Up/Down selects OVERLAY/CURSOR/CROSS; Left/Right/Enter toggles
   settings; F1/F2 toggle overlay/cursor; WASD moves the translucent crosshair
   over the synthetic live-video base.
+
+The demo starts in the upper palette bank set: 4bpp panels use BG bank bits
+`2`, 8bpp measurement uses BG bank bit `0` above 128, and sprites use the
+global upper 256-entry half. `B` switches back to the base lower banks. The
+menu shows a BG palette-bank swatch strip, the measurement screen renders the
+waveform with the upper heat/aurora ramps plus a 156-entry spectrum swatch,
+and the sprite panel shows eight upper sprite palettes. The overlay uses
+color-coded ember glass cards.
 
 Headless screenshot dump:
 
@@ -163,19 +179,22 @@ Headless screenshot dump:
   flips, priority, and per-layer alpha.
 - **Sparse overlay:** map cell tile code `0` is fully transparent and skips
   pattern/palette reads.
-- **Palette:** 256 entries of `{alpha8, RGB888}`; effective alpha is
-  `min(layer_alpha, palette_alpha)`.
+- **Palette:** 512 entries of `{alpha8, RGB888}`; BG bank bits select the
+  upper palette, sprites have a global palette-bank bit. Built-in toolkit
+  themes populate the upper half with calibration ramps, spectrum colors and
+  extra sprite palettes. Effective alpha is `min(layer_alpha, palette_alpha)`.
 - **Sprites:** 32 entries, 4bpp, 8×8/16×16, signed 12-bit X/Y, color key,
-  flips, palette select, behind-BG priority, and OAM-order priority.
+  flips, palette bank select, behind-BG priority, and OAM-order priority.
 - **Output:** generate, overlay (blend over AXI4-Stream base video), or bypass.
 - **Blend:** shift-add/nibble-pipelined alpha blender with zero DSPs.
 - **CSR:** AXI4-Lite slave with auto-incrementing palette, map, pattern, and
   OAM apertures.
 - **Resolution:** default `MAX_W = 1920`; two line buffers, no frame buffer.
 
-The core has one map/palette bank and no DMA/stream loader; CPU loading uses the
-apertures. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for constraints and
-pipeline details.
+The core has one map RAM and one palette RAM working set (no page-flip banks)
+and no DMA/stream loader; CPU loading uses the apertures. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for constraints and pipeline
+details.
 
 ## Video timing
 

@@ -30,6 +30,11 @@ inline constexpr int kScreenH = 240;
 inline constexpr int kOverlayW = 640;
 inline constexpr int kOverlayH = 480;
 
+inline uint8_t pix_bg_swatch8(int x, int y, void *) {
+    const int cell = (x >> 1) + (y >> 1) * 4;
+    return static_cast<uint8_t>(1 + (cell % 15));
+}
+
 inline constexpr Pixel kColBackdrop     = rgb(8, 12, 18);
 inline constexpr Pixel kColBg           = rgb(14, 22, 34);
 inline constexpr Pixel kColPanel        = rgb(22, 41, 59);
@@ -60,7 +65,7 @@ enum class TileVeilScreen : int { Menu = 0, Measure = 1, Sprites = 2, Overlay = 
 enum class TileVeilKey : int {
     Up, Down, Left, Right,
     MoveUp, MoveDown, MoveLeft, MoveRight,
-    Enter, Back, F1, F2, F3, Palette,
+    Enter, Back, F1, F2, F3, Palette, Bank,
 };
 
 inline constexpr int kTileVeilMenuCount = 10;
@@ -164,6 +169,7 @@ struct TileVeilState {
     TileVeilMeasureState measure;
     TileVeilSpritesState sprites;
     TileVeilOverlayState overlay;
+    bool hi_pal = false;   // upper palette banks (BG bank bits + global sprite bank)
 };
 
 struct TileVeilKeyResult {
@@ -182,6 +188,11 @@ inline void tileveil_set_screen(TileVeilState& st, TileVeilScreen screen) {
 
 inline TileVeilKeyResult tileveil_handle_key(TileVeilState& st, TileVeilKey key) {
     TileVeilKeyResult r;
+    if (key == TileVeilKey::Bank) {
+        st.hi_pal = !st.hi_pal;
+        r.changed = true;
+        return r;
+    }
     const bool up = (key == TileVeilKey::Up || key == TileVeilKey::MoveUp);
     const bool down = (key == TileVeilKey::Down || key == TileVeilKey::MoveDown);
     const bool left = (key == TileVeilKey::Left || key == TileVeilKey::MoveLeft);
@@ -342,7 +353,8 @@ inline ui_text_style_t center_style(int pal, int accent = 0) {
 // ---------------------------------------------------------------------------
 template <typename Backend>
 inline void tileveil_menu_screen(Backend& p,
-                             const TileVeilMenuState& st = TileVeilMenuState{}) {
+                             const TileVeilMenuState& st = TileVeilMenuState{},
+                             bool hi_pal = false) {
     tileveil_begin_update(p);
     ui_t ui;
     ui_kit_t kit;
@@ -352,9 +364,15 @@ inline void tileveil_menu_screen(Backend& p,
 
     const int chrome = 1;   // layer 1: map base 0
     const int content = 0;  // layer 0: map base cols*rows
+    if (hi_pal) {
+        ui_bg_palette_bank(&ui, chrome, 2);
+        ui_bg_palette_bank(&ui, content, 2);
+        ui_sprite_palette_bank(&ui, 1);
+    }
     const int cols = kit.cols;
     const int rows = kit.rows;
     const int sel = tileveil_wrap(st.selected, kTileVeilMenuCount);
+    const int swatch = ui_tile_create(&ui, 8, 8, pix_bg_swatch8, nullptr);
 
     ui_fill(&ui, chrome, 0, 0, cols - 1, rows - 1, kit.bg, 1);
     ui_fill(&ui, chrome, 0, 0, cols - 1, 0, kit.surface, 1);
@@ -431,6 +449,13 @@ inline void tileveil_menu_screen(Backend& p,
     ui_text(&ui, content, 27, 22, "COUP DC", &kit, left_style(4));
     ui_text(&ui, content, 27, 23, "PROBE X10", &kit, left_style(4));
 
+    // Eight palette-bank swatches (bank 16..23 in hi-pal, 0..7 base).
+    if (swatch > 0) {
+        for (int i = 0; i < 8; ++i)
+            ui_map_put(&ui, chrome, 27 + i, 17, swatch, i, 0);
+        ui_text(&ui, content, 35, 17, "PAL", &kit, left_style(4));
+    }
+
     // Cursor sprite: palette 8 (even = front), 8x8.
     ui_sprite_set(&ui, 0, 18, (6 + sel) * 8, kit.spr_cursor, 8, 0);
     ui_enable_generate(&ui);
@@ -459,6 +484,11 @@ struct WaveGen {
     float amp;
     float freq;
     float phase;
+    int hi_pal;
+};
+
+struct SpectrumTile {
+    int col;
 };
 
 inline uint8_t wave_cell_pixel(int x, int y, void* user) {
@@ -471,15 +501,34 @@ inline uint8_t wave_cell_pixel(int x, int y, void* user) {
     const int wy = static_cast<int>(
         std::lround(measure_wave_y(gx, w->gw, w->gh, w->amp, w->freq,
                                    w->phase)));
-    if (gy == wy || gy == wy + 1) px = 20u;
-    else if (gy == wy - 1 || gy == wy + 2) px = 19u;
+    if (w->hi_pal) {
+        int level = (gx * 32) / w->gw;
+        if (level < 0) level = 0;
+        if (level > 31) level = 31;
+        if (gy == wy || gy == wy + 1) px = static_cast<uint32_t>(32 + level);
+        else if (gy == wy - 1 || gy == wy + 2)
+            px = static_cast<uint32_t>(64 + level);
+    } else if (gy == wy || gy == wy + 1) {
+        px = 20u;
+    } else if (gy == wy - 1 || gy == wy + 2) {
+        px = 19u;
+    }
+    return static_cast<uint8_t>(px);
+}
+
+inline uint8_t spectrum_cell_pixel(int x, int y, void *user) {
+    const SpectrumTile *s = static_cast<const SpectrumTile *>(user);
+    int k = y * 24 + s->col * 8 + x;
+    if (k > 155) k = 155;
+    const int px = (k < 32) ? (96 + k) : (132 + (k - 32));
     return static_cast<uint8_t>(px);
 }
 
 template <typename Backend>
 inline void tileveil_measure_screen(Backend& p,
                                 const TileVeilMeasureState& st =
-                                    TileVeilMeasureState{}) {
+                                    TileVeilMeasureState{},
+                                bool hi_pal = false) {
     tileveil_begin_update(p);
     ui_t ui;
     ui_kit_t kit;
@@ -490,6 +539,10 @@ inline void tileveil_measure_screen(Backend& p,
     const int cols = kit.cols;
     const int rows = kit.rows;
     const int layer = 0;
+    if (hi_pal) {
+        ui_bg_palette_bank(&ui, layer, 1);
+        ui_sprite_palette_bank(&ui, 1);
+    }
     const int freq_idx = tileveil_wrap(st.freq_idx, kMeasureFreqCount);
     const int amp_idx = tileveil_wrap(st.amp_idx, kMeasureAmpCount);
     const float freq = kMeasureFreqCycles[freq_idx];
@@ -569,9 +622,22 @@ inline void tileveil_measure_screen(Backend& p,
         wg.amp = amp;
         wg.freq = freq;
         wg.phase = phase;
+        wg.hi_pal = hi_pal ? 1 : 0;
         const int tile = ui_tile_create(&ui, 8, 8, wave_cell_pixel, &wg);
         if (tile == 0) break;
         ui_map_put(&ui, layer, gx0 + wg.cell_x, gy0 + wg.cell_y, tile, 1, 0);
+    }
+    if (hi_pal) {
+        const int spec_x = gx0 + (gtw - 3) / 2;
+        const int spec_y = gy0 + gth - 1;
+        for (int c = 0; c < 3; ++c) {
+            SpectrumTile su;
+            su.col = c;
+            const int tile = ui_tile_create(&ui, 8, 8,
+                                           spectrum_cell_pixel, &su);
+            if (tile == 0) break;
+            ui_map_put(&ui, layer, spec_x + c, spec_y, tile, 1, 0);
+        }
     }
 
     text11(20, 24, "TRIG 0.00V");
@@ -599,7 +665,8 @@ inline void tileveil_measure_screen(Backend& p,
 template <typename Backend>
 inline void tileveil_sprites_screen(Backend& p,
                                 const TileVeilSpritesState& st =
-                                    TileVeilSpritesState{}) {
+                                    TileVeilSpritesState{},
+                                bool hi_pal = false) {
     tileveil_begin_update(p);
     ui_t ui;
     ui_kit_t kit;
@@ -611,6 +678,11 @@ inline void tileveil_sprites_screen(Backend& p,
     const int content = 0;
     const int cols = kit.cols;
     const int rows = kit.rows;
+    if (hi_pal) {
+        ui_bg_palette_bank(&ui, chrome, 2);
+        ui_bg_palette_bank(&ui, content, 2);
+        ui_sprite_palette_bank(&ui, 1);
+    }
     auto text = [&](int tx, int ty, const char* s, int pal) {
         ui_text(&ui, content, tx, ty, s, &kit, left_style(pal));
     };
@@ -667,11 +739,18 @@ inline void tileveil_sprites_screen(Backend& p,
             sy += ((i >> 1) & 1) ? -1 : 1;
         }
         const int tile = (i & 1) ? kit.spr_marker : kit.spr_cursor;
-        const int pal = 8 + (i & 3) * 2;
+        const int pal = 8 + (i & 3) * 2 + ((i >> 2) & 1);
         unsigned flags = 0;
         if (i & 2) flags |= UI_SPR_HFLIP;
         if (i & 4) flags |= UI_SPR_VFLIP;
         ui_sprite_set(&ui, 4 + i, sx, sy, tile, pal, flags);
+    }
+    if (kit.spr_swatch > 0) {
+        for (int i = 0; i < 8; ++i) {
+            const int sx = 26 + (i & 3) * 20;
+            const int sy = 184 + (i >> 2) * 8;
+            ui_sprite_set(&ui, 12 + i, sx, sy, kit.spr_swatch, 8 + i, 0);
+        }
     }
     ui_enable_generate(&ui);
 }
@@ -748,7 +827,8 @@ template <typename Backend>
 inline void tileveil_overlay_screen(Backend& p, Frame& out,
                                 const Frame* base_in = nullptr,
                                 const TileVeilOverlayState& st =
-                                    TileVeilOverlayState{}) {
+                                    TileVeilOverlayState{},
+                                bool hi_pal = false) {
     Frame base;
     if (base_in && base_in->width() == kOverlayW &&
         base_in->height() == kOverlayH)
@@ -769,6 +849,10 @@ inline void tileveil_overlay_screen(Backend& p, Frame& out,
         return;
 
     const int layer = 0;
+    if (hi_pal) {
+        ui_bg_palette_bank(&ui, layer, 2);
+        ui_sprite_palette_bank(&ui, 1);
+    }
     auto text16 = [&](int tx, int ty, const char* s, int pal) {
         ui_text(&ui, layer, tx, ty, s, &kit, left_style(pal));
     };
@@ -839,19 +923,19 @@ inline void render_tileveil_screen_with(Backend& p, TileVeilScreen s, Frame& out
                                     const TileVeilState& st = TileVeilState{}) {
     switch (s) {
         case TileVeilScreen::Menu:
-            tileveil_menu_screen(p, st.menu);
+            tileveil_menu_screen(p, st.menu, st.hi_pal);
             p.render_frame(out);
             break;
         case TileVeilScreen::Measure:
-            tileveil_measure_screen(p, st.measure);
+            tileveil_measure_screen(p, st.measure, st.hi_pal);
             p.render_frame(out);
             break;
         case TileVeilScreen::Sprites:
-            tileveil_sprites_screen(p, st.sprites);
+            tileveil_sprites_screen(p, st.sprites, st.hi_pal);
             p.render_frame(out);
             break;
         case TileVeilScreen::Overlay:
-            tileveil_overlay_screen(p, out, nullptr, st.overlay);
+            tileveil_overlay_screen(p, out, nullptr, st.overlay, st.hi_pal);
             break;
     }
 }

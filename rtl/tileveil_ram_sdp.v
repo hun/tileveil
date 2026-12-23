@@ -1,6 +1,7 @@
 // tileveil_ram_sdp.v — compact simple dual-port RAM wrapper for TileVeil.
 //
-// Single inference point for TileVeil BRAMs: registered write request (one-cycle
+// Inference wrapper for TileVeil SDP BRAMs (pattern RAM has its own byte-write
+// wrapper): registered write request (one-cycle
 // write commit) and registered synchronous read output (one-cycle read latency
 // from re/raddr presentation to rdata). The shorter pipeline is appropriate
 // for the TileVeil 148.5 MHz pixel-domain target; the tile prefetch engine hides

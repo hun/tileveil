@@ -95,6 +95,10 @@ memory-map:
               name: ENABLE
               description: Sprite layer enable
               range: 0
+          - field:
+              name: PAL_BANK
+              description: Global sprite palette bank high bit (0 = entries 0..255, 1 = 256..511)
+              range: 1
     - reg:
         name: SPR_PAT_BASE
         description: Sprite pattern byte base (8-byte aligned)
@@ -189,6 +193,10 @@ memory-map:
                 - field:
                     name: ALPHA
                     range: 7-0
+                - field:
+                    name: PAL_BANK
+                    description: BG palette bank high bits (4bpp: bank[1:0], 8bpp: bank[0])
+                    range: 9-8
     - block:
         name: BG1
         address: 0x40
@@ -275,6 +283,10 @@ memory-map:
                 - field:
                     name: ALPHA
                     range: 7-0
+                - field:
+                    name: PAL_BANK
+                    description: BG palette bank high bits (4bpp: bank[1:0], 8bpp: bank[0])
+                    range: 9-8
 
     # --- Write apertures ---------------------------------------------------
     - reg:

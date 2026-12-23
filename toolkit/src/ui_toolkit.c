@@ -431,19 +431,35 @@ int ui_sprite_tile_create(ui_t *ui, int width, int height, ui_pixel_fn fn,
 // Palette / tilemap / sprites
 // ---------------------------------------------------------------------------
 void ui_palette_set(ui_t *ui, int index, ui_color_t color) {
-    if (!ui || !ui->ready || index < 0 || index >= 256) return;
+    if (!ui || !ui->ready || index < 0 || index >= 512) return;
     write_pal(ui, index, color);
 }
 
 void ui_palette_set_bank(ui_t *ui, int bank, const ui_color_t *colors,
                          int count) {
     int i;
-    if (!ui || !ui->ready || !colors || bank < 0 || count <= 0) return;
+    if (!ui || !ui->ready || !colors || bank < 0 || bank >= 32 || count <= 0)
+        return;
     if (count > 16) count = 16;
     for (i = 0; i < count; ++i) {
         const int index = bank * 16 + i;
-        if (index >= 0 && index < 256) write_pal(ui, index, colors[i]);
+        if (index >= 0 && index < 512) write_pal(ui, index, colors[i]);
     }
+}
+
+int ui_bg_palette_bank(ui_t *ui, int layer, int bank) {
+    if (!ui || !ui->ready || layer < 0 || layer >= UI_MAX_LAYERS ||
+        bank < 0 || bank > 3)
+        return UI_ERR_ARG;
+    ui_write(ui, R_BG_BASE + (uint32_t)layer * R_BG_STRIDE + R_BG_ALPHA,
+             255u | ((uint32_t)bank << 8));
+    return UI_OK;
+}
+
+int ui_sprite_palette_bank(ui_t *ui, int bank) {
+    if (!ui || !ui->ready || bank < 0 || bank > 1) return UI_ERR_ARG;
+    ui_write(ui, R_SPR_CTRL, 1u | ((uint32_t)bank << 1));
+    return UI_OK;
 }
 
 int ui_map_put(ui_t *ui, int layer, int tx, int ty, int tile, int pal,
@@ -803,6 +819,11 @@ static uint8_t pix_spr_cross16(int x, int y, void *u) {
         return (uint8_t)((y == 7 || x == 7) ? 2 : 1);
     return 0;
 }
+static uint8_t pix_spr_swatch8(int x, int y, void *u) {
+    (void)u;
+    const int cell = (x >> 1) + (y >> 1) * 4;
+    return (uint8_t)(1 + (cell % 15));
+}
 
 static int make_tile4(ui_t *ui, int w, int h, ui_pixel_fn fn, void *user) {
     return ui_tile_create(ui, w, h, fn, user);
@@ -811,13 +832,136 @@ static int make_tile4(ui_t *ui, int w, int h, ui_pixel_fn fn, void *user) {
 // ---------------------------------------------------------------------------
 // Palette setup helpers
 // ---------------------------------------------------------------------------
+static void write_group16(ui_t *ui, int bank, const ui_color_t *group) {
+    int i;
+    for (i = 0; i < 16; ++i) write_pal(ui, bank * 16 + i, group[i]);
+}
+
+static ui_color_t mix_rgb(ui_color_t a, ui_color_t b, int pct_b) {
+    const int ar = (int)((a >> 16) & 0xFFu);
+    const int ag = (int)((a >> 8) & 0xFFu);
+    const int ab = (int)(a & 0xFFu);
+    const int br = (int)((b >> 16) & 0xFFu);
+    const int bg = (int)((b >> 8) & 0xFFu);
+    const int bb = (int)(b & 0xFFu);
+    return ui_rgb((uint8_t)((ar * (100 - pct_b) + br * pct_b) / 100),
+                  (uint8_t)((ag * (100 - pct_b) + bg * pct_b) / 100),
+                  (uint8_t)((ab * (100 - pct_b) + bb * pct_b) / 100));
+}
+
+static ui_color_t shade_rgb(ui_color_t c, int keep_pct) {
+    return mix_rgb(ui_rgba(0, 0, 0, 0), c, keep_pct);
+}
+
+static ui_color_t tint_rgb(ui_color_t c, int white_pct) {
+    return mix_rgb(c, ui_rgba(255, 255, 255, 255), white_pct);
+}
+
+static ui_color_t gradient_at(const ui_color_t *stops, int nstops,
+                              int i, int count) {
+    int pos, seg, frac;
+    if (nstops < 2 || count < 2) return stops[0];
+    pos = (i * (nstops - 1) * 100) / (count - 1);
+    seg = pos / 100;
+    frac = pos % 100;
+    if (seg >= nstops - 1) return stops[nstops - 1];
+    return mix_rgb(stops[seg], stops[seg + 1], frac);
+}
+
+static void write_gradient(ui_t *ui, int start, int count,
+                           const ui_color_t *stops, int nstops) {
+    int i;
+    for (i = 0; i < count; ++i)
+        write_pal(ui, start + i, gradient_at(stops, nstops, i, count));
+}
+
+static void write_sprite_palette(ui_t *ui, int bank, ui_color_t base,
+                                 ui_color_t accent) {
+    const ui_color_t white = ui_rgba(255, 255, 255, 255);
+    const int b = bank * 16;
+    write_pal(ui, b + 0, ui_rgba(0, 0, 0, 255));
+    write_pal(ui, b + 1, base);
+    write_pal(ui, b + 2, white);
+    write_pal(ui, b + 3, shade_rgb(base, 55));
+    write_pal(ui, b + 4, accent);
+    write_pal(ui, b + 5, shade_rgb(accent, 55));
+    write_pal(ui, b + 6, tint_rgb(accent, 75));
+    write_pal(ui, b + 7, shade_rgb(base, 78));
+    write_pal(ui, b + 8, shade_rgb(base, 62));
+    write_pal(ui, b + 9, shade_rgb(base, 45));
+    write_pal(ui, b + 10, mix_rgb(base, accent, 25));
+    write_pal(ui, b + 11, mix_rgb(base, accent, 50));
+    write_pal(ui, b + 12, mix_rgb(base, accent, 75));
+    write_pal(ui, b + 13, tint_rgb(base, 35));
+    write_pal(ui, b + 14, tint_rgb(accent, 40));
+    write_pal(ui, b + 15, white);
+}
+
+static void write_lower_sprite_palettes4(ui_t *ui, const ui_theme_t *t) {
+    write_sprite_palette(ui, 8, t->accent_bright, t->accent);
+    write_sprite_palette(ui, 9, ui_rgb(125, 211, 252), ui_rgb(224, 242, 254));
+    write_sprite_palette(ui, 10, t->green, ui_rgb(190, 255, 220));
+    write_sprite_palette(ui, 11, ui_rgb(163, 230, 53), ui_rgb(247, 254, 231));
+    write_sprite_palette(ui, 12, t->amber, ui_rgb(255, 225, 150));
+    write_sprite_palette(ui, 13, ui_rgb(253, 224, 71), ui_rgb(255, 247, 200));
+    write_sprite_palette(ui, 14, t->violet, ui_rgb(235, 200, 255));
+    write_sprite_palette(ui, 15, ui_rgb(244, 114, 182), ui_rgb(252, 231, 243));
+}
+
+static void write_upper_sprite_palettes(ui_t *ui) {
+    const struct { ui_color_t base, accent; } hi[8] = {
+        { ui_rgb(192, 132, 252), ui_rgb(253, 224, 71) },
+        { ui_rgb(74, 222, 128),  ui_rgb(125, 211, 252) },
+        { ui_rgb(251, 146, 60),  ui_rgb(255, 228, 160) },
+        { ui_rgb(251, 113, 133), ui_rgb(255, 214, 102) },
+        { ui_rgb(96, 165, 250),  ui_rgb(186, 230, 253) },
+        { ui_rgb(45, 212, 191),  ui_rgb(204, 251, 241) },
+        { ui_rgb(250, 204, 21),  ui_rgb(232, 121, 249) },
+        { ui_rgb(217, 70, 239),  ui_rgb(244, 212, 255) },
+    };
+    int i;
+    for (i = 0; i < 8; ++i)
+        write_sprite_palette(ui, 24 + i, hi[i].base, hi[i].accent);
+}
+
 static void setup_pal4(ui_t *ui, const ui_theme_t *t) {
-    ui_color_t normal[16];
-    ui_color_t selected[16];
-    ui_color_t spr[4][4];
     const ui_color_t black = ui_rgba(0, 0, 0, 255);
+    const ui_color_t white = ui_rgba(255, 255, 255, 255);
+    const ui_color_t cool_stops[6] = {
+        ui_rgb(16, 24, 48),  ui_rgb(24, 72, 112),
+        ui_rgb(32, 128, 164), ui_rgb(64, 190, 220),
+        ui_rgb(140, 243, 255), ui_rgb(224, 252, 255),
+    };
+    const ui_color_t thermal_stops[6] = {
+        ui_rgb(12, 18, 74),  ui_rgb(32, 86, 196),
+        ui_rgb(80, 206, 190), ui_rgb(242, 220, 90),
+        ui_rgb(255, 106, 68), ui_rgb(255, 244, 224),
+    };
+    ui_color_t normal[16], selected[16];
+    ui_color_t hi_normal[16] = {
+        black, ui_rgb(24, 16, 32), ui_rgb(44, 30, 52),
+        ui_rgb(108, 78, 120), ui_rgb(14, 10, 20), ui_rgb(248, 240, 228),
+        ui_rgb(180, 154, 176), ui_rgb(255, 172, 92),
+        ui_rgb(255, 224, 160), ui_rgb(255, 209, 102),
+        ui_rgb(132, 233, 164), ui_rgb(255, 126, 132),
+        ui_rgb(66, 48, 80), ui_rgb(255, 172, 92),
+        ui_rgb(34, 22, 42), white,
+    };
+    ui_color_t hi_selected[16] = {
+        black, ui_rgb(82, 46, 124), ui_rgb(118, 72, 168),
+        ui_rgb(232, 176, 255), ui_rgb(43, 25, 67), white,
+        ui_rgb(234, 218, 255), ui_rgb(255, 220, 150),
+        ui_rgb(255, 224, 138), ui_rgb(255, 224, 138),
+        ui_rgb(200, 255, 220), ui_rgb(255, 208, 204),
+        ui_rgb(76, 46, 118), ui_rgb(255, 214, 120),
+        ui_rgb(50, 32, 79), white,
+    };
     int g, i;
+
+    // Lower half: bank 0 is a cool calibration ramp; banks 1..7 are UI roles.
     write_pal(ui, 0, t->backdrop);
+    write_gradient(ui, 1, 15, cool_stops, 6);
+
     normal[0] = black;
     normal[1] = t->bg;
     normal[2] = t->panel;
@@ -865,37 +1009,51 @@ static void setup_pal4(ui_t *ui, const ui_theme_t *t) {
         }
         for (i = 0; i < 16; ++i) write_pal(ui, g * 16 + i, group[i]);
     }
+    write_lower_sprite_palettes4(ui, t);
 
-    spr[0][0] = t->accent_bright;
-    spr[0][1] = t->white;
-    spr[0][2] = t->bg;
-    spr[0][3] = t->accent;
-    spr[1][0] = t->green;
-    spr[1][1] = t->white;
-    spr[1][2] = ui_rgb(16, 55, 38);
-    spr[1][3] = ui_rgb(150, 255, 200);
-    spr[2][0] = t->amber;
-    spr[2][1] = t->white;
-    spr[2][2] = ui_rgb(70, 46, 14);
-    spr[2][3] = ui_rgb(255, 225, 150);
-    spr[3][0] = t->violet;
-    spr[3][1] = t->white;
-    spr[3][2] = ui_rgb(48, 24, 68);
-    spr[3][3] = ui_rgb(235, 200, 255);
-
-    for (g = 8; g < 16; ++g) {
-        const ui_color_t *s = spr[(g - 8) / 2];
-        write_pal(ui, g * 16 + 0, black);
-        write_pal(ui, g * 16 + 1, s[0]);
-        write_pal(ui, g * 16 + 2, s[1]);
-        write_pal(ui, g * 16 + 3, s[2]);
-        write_pal(ui, g * 16 + 4, s[3]);
-        for (i = 5; i < 16; ++i)
-            write_pal(ui, g * 16 + i, s[i & 1]);
+    // Upper half: bank 16 is a thermal calibration ramp; 17..23 are the
+    // ember UI role palettes; 24..31 are eight distinct 16-color sprite ramps.
+    write_gradient(ui, 16 * 16, 16, thermal_stops, 6);
+    for (g = 1; g <= 7; ++g) {
+        ui_color_t group[16];
+        if (g == 1) memcpy(group, hi_normal, sizeof(group));
+        else if (g == 2) memcpy(group, hi_selected, sizeof(group));
+        else {
+            memcpy(group, hi_normal, sizeof(group));
+            if (g == 3) {
+                group[5]  = ui_rgb(255, 212, 128);
+                group[7]  = ui_rgb(255, 196, 96);
+                group[8]  = ui_rgb(255, 230, 170);
+                group[13] = ui_rgb(255, 196, 96);
+            } else if (g == 4) {
+                group[5] = ui_rgb(186, 178, 214);
+            } else if (g == 5) {
+                group[5]  = ui_rgb(132, 233, 164);
+                group[7]  = ui_rgb(88, 214, 141);
+                group[8]  = ui_rgb(190, 255, 220);
+                group[10] = ui_rgb(88, 214, 141);
+                group[13] = ui_rgb(88, 214, 141);
+            } else if (g == 6) {
+                group[5]  = ui_rgb(255, 209, 102);
+                group[7]  = t->amber;
+                group[8]  = ui_rgb(255, 240, 170);
+                group[9]  = t->amber;
+                group[13] = t->amber;
+            } else if (g == 7) {
+                group[5]  = ui_rgb(255, 132, 142);
+                group[7]  = ui_rgb(240, 100, 94);
+                group[8]  = ui_rgb(255, 190, 196);
+                group[11] = ui_rgb(240, 100, 94);
+                group[13] = ui_rgb(240, 100, 94);
+            }
+        }
+        write_group16(ui, 16 + g, group);
     }
+    write_upper_sprite_palettes(ui);
 }
 
 static void setup_pal11(ui_t *ui, const ui_theme_t *t) {
+    const ui_color_t white = ui_rgba(255, 255, 255, 255);
     const ui_color_t bg[21] = {
         t->backdrop, t->bg, t->panel, t->border, t->dark, t->text,
         t->muted, t->accent, t->accent_bright, t->amber, t->green,
@@ -903,12 +1061,70 @@ static void setup_pal11(ui_t *ui, const ui_theme_t *t) {
         t->graph_bg, t->graph_grid, t->graph_grid_major, t->graph_glow,
         t->accent_bright,
     };
+    const ui_color_t bg_hi[32] = {
+        ui_rgb(16, 10, 22),  ui_rgb(24, 16, 32),  ui_rgb(44, 30, 52),
+        ui_rgb(108, 78, 120), ui_rgb(14, 10, 20), ui_rgb(248, 240, 228),
+        ui_rgb(180, 154, 176), ui_rgb(255, 172, 92),
+        ui_rgb(255, 224, 160), ui_rgb(255, 209, 102),
+        ui_rgb(132, 233, 164), ui_rgb(255, 126, 132),
+        ui_rgb(66, 48, 80),  ui_rgb(255, 172, 92),
+        ui_rgb(34, 22, 42),  white,
+        ui_rgb(12, 8, 18),   ui_rgb(46, 34, 62),  ui_rgb(72, 52, 92),
+        ui_rgb(255, 150, 80), ui_rgb(255, 224, 160),
+        ui_rgb(28, 18, 36),  ui_rgb(38, 24, 48),  ui_rgb(52, 34, 62),
+        ui_rgb(70, 46, 82),  ui_rgb(108, 78, 120),
+        ui_rgb(152, 126, 172), ui_rgb(208, 190, 224),
+        ui_rgb(255, 188, 112), ui_rgb(255, 224, 160),
+        ui_rgb(180, 255, 206), ui_rgb(255, 172, 176),
+    };
+    const ui_color_t extra_stops[5] = {
+        t->dark, t->panel, t->border, t->muted, t->white,
+    };
+    const ui_color_t dusk_stops[7] = {
+        ui_rgb(6, 8, 12),    ui_rgb(24, 32, 44),  ui_rgb(56, 70, 88),
+        ui_rgb(104, 120, 140), ui_rgb(168, 180, 194),
+        ui_rgb(228, 234, 240), ui_rgb(255, 255, 255),
+    };
+    const ui_color_t heat_stops[5] = {
+        ui_rgb(20, 24, 110),  ui_rgb(32, 104, 210),
+        ui_rgb(80, 220, 200), ui_rgb(250, 228, 90),
+        ui_rgb(255, 110, 60),
+    };
+    const ui_color_t aurora_stops[5] = {
+        ui_rgb(8, 52, 80),   ui_rgb(20, 132, 140),
+        ui_rgb(80, 224, 170), ui_rgb(160, 240, 255),
+        ui_rgb(220, 140, 255),
+    };
+    const ui_color_t rainbow_stops[7] = {
+        ui_rgb(255, 64, 64),  ui_rgb(255, 196, 64),
+        ui_rgb(180, 245, 80), ui_rgb(64, 230, 180),
+        ui_rgb(64, 176, 255), ui_rgb(140, 110, 255),
+        ui_rgb(255, 84, 208),
+    };
     int i;
     for (i = 0; i < 21; ++i) write_pal(ui, i, bg[i]);
     write_pal(ui, 128 + 0, ui_rgba(0, 0, 0, 255));
     write_pal(ui, 128 + 1, t->amber);
     write_pal(ui, 128 + 2, ui_rgb(255, 225, 150));
     write_pal(ui, 128 + 3, t->dark);
+    write_gradient(ui, 21, 11, extra_stops, 5);
+
+    // Lower half: extended calibration ramps and a neutral dusk ramp.
+    write_gradient(ui, 32, 32, heat_stops, 5);
+    write_gradient(ui, 64, 32, aurora_stops, 5);
+    write_gradient(ui, 96, 32, dusk_stops, 7);
+    write_gradient(ui, 132, 124, dusk_stops, 7);
+
+    // Upper half: ember UI, two 32-color chart ramps, and a 156-color
+    // spectrum split around the upper sprite marker palette (384..387).
+    for (i = 0; i < 32; ++i) write_pal(ui, 256 + i, bg_hi[i]);
+    write_gradient(ui, 256 + 32, 32, heat_stops, 5);
+    write_gradient(ui, 256 + 64, 32, aurora_stops, 5);
+    write_upper_sprite_palettes(ui);
+    for (i = 0; i < 156; ++i) {
+        const int entry = (i < 32) ? 352 + i : 388 + (i - 32);
+        write_pal(ui, entry, gradient_at(rainbow_stops, 7, i, 156));
+    }
 }
 
 static void setup_pal_overlay(ui_t *ui, const ui_theme_t *t) {
@@ -960,7 +1176,59 @@ static void setup_pal_overlay(ui_t *ui, const ui_theme_t *t) {
         write_pal(ui, b + 14, with_alpha(t->subpanel, groups[g].fill_a));
         write_pal(ui, b + 15, t->white);
     }
-   write_pal(ui, 8 * 16 + 0, 0);
+    // Upper half: distinct amber/violet glass cards with color-coded roles.
+    for (g = 1; g <= 7; ++g) {
+        const int b = (16 + g) * 16;
+        const int fill_a = (g == 2) ? 200 : 170;
+        const int border_a = (g == 2) ? 245 : 235;
+        ui_color_t fill, alt, border, text, muted, accent;
+        if (g == 2) {
+            fill = ui_rgb(82, 46, 124);   alt = ui_rgb(108, 66, 154);
+            border = ui_rgb(232, 176, 255); text = t->white;
+            muted = ui_rgb(234, 218, 255); accent = ui_rgb(255, 224, 160);
+        } else if (g == 5) {
+            fill = ui_rgb(28, 46, 38);    alt = ui_rgb(38, 64, 52);
+            border = ui_rgb(116, 214, 158); text = ui_rgb(132, 235, 180);
+            muted = ui_rgb(166, 196, 178); accent = ui_rgb(116, 214, 158);
+        } else if (g == 6) {
+            fill = ui_rgb(58, 44, 24);    alt = ui_rgb(80, 60, 32);
+            border = ui_rgb(255, 204, 112); text = ui_rgb(255, 204, 112);
+            muted = ui_rgb(214, 186, 144); accent = ui_rgb(255, 204, 112);
+        } else if (g == 7) {
+            fill = ui_rgb(62, 30, 34);    alt = ui_rgb(86, 40, 46);
+            border = ui_rgb(240, 112, 120); text = ui_rgb(255, 132, 142);
+            muted = ui_rgb(214, 170, 174); accent = ui_rgb(240, 112, 120);
+        } else if (g == 3) {
+            fill = ui_rgb(56, 38, 26);    alt = ui_rgb(80, 54, 34);
+            border = ui_rgb(232, 178, 96); text = ui_rgb(255, 212, 128);
+            muted = ui_rgb(212, 178, 140); accent = ui_rgb(255, 212, 128);
+        } else if (g == 4) {
+            fill = ui_rgb(50, 36, 28);    alt = ui_rgb(70, 50, 40);
+            border = ui_rgb(180, 140, 108); text = ui_rgb(190, 166, 142);
+            muted = ui_rgb(180, 158, 138); accent = ui_rgb(232, 178, 96);
+        } else {
+            fill = ui_rgb(56, 38, 26);    alt = ui_rgb(76, 54, 38);
+            border = ui_rgb(232, 178, 96); text = ui_rgb(255, 240, 214);
+            muted = ui_rgb(212, 178, 140); accent = ui_rgb(255, 172, 92);
+        }
+        write_pal(ui, b + 0, 0);
+        write_pal(ui, b + 1, with_alpha(fill, fill_a));
+        write_pal(ui, b + 2, with_alpha(alt, fill_a));
+        write_pal(ui, b + 3, with_alpha(border, border_a));
+        write_pal(ui, b + 4, with_alpha(ui_rgb(14, 10, 18), 210));
+        write_pal(ui, b + 5, text);
+        write_pal(ui, b + 6, muted);
+        write_pal(ui, b + 7, accent);
+        write_pal(ui, b + 8, ui_rgb(255, 224, 160));
+        write_pal(ui, b + 9, ui_rgb(255, 209, 102));
+        write_pal(ui, b + 10, ui_rgb(132, 233, 164));
+        write_pal(ui, b + 11, ui_rgb(255, 126, 132));
+        write_pal(ui, b + 12, ui_rgb(66, 48, 80));
+        write_pal(ui, b + 13, accent);
+        write_pal(ui, b + 14, with_alpha(alt, fill_a));
+        write_pal(ui, b + 15, t->white);
+    }
+    write_pal(ui, 8 * 16 + 0, 0);
     write_pal(ui, 8 * 16 + 1, with_alpha(t->accent_bright, 255));
     write_pal(ui, 8 * 16 + 2, with_alpha(t->white, 255));
     write_pal(ui, 8 * 16 + 3, with_alpha(t->dark, 255));
@@ -968,6 +1236,13 @@ static void setup_pal_overlay(ui_t *ui, const ui_theme_t *t) {
     write_pal(ui, 10 * 16 + 1, with_alpha(t->amber, 160));
     write_pal(ui, 10 * 16 + 2, with_alpha(ui_rgb(255, 225, 150), 235));
     write_pal(ui, 10 * 16 + 3, with_alpha(t->dark, 180));
+    write_upper_sprite_palettes(ui);
+    // Upper overlay marker keeps translucent body/highlight like lower marker.
+    write_pal(ui, (16 + 10) * 16 + 1,
+              with_alpha(ui_rgb(251, 146, 60), 160));
+    write_pal(ui, (16 + 10) * 16 + 2, with_alpha(ui_rgb(255, 255, 255), 235));
+    write_pal(ui, (16 + 10) * 16 + 3,
+              with_alpha(ui_rgb(138, 80, 33), 180));
 }
 
 // ---------------------------------------------------------------------------
@@ -1093,7 +1368,10 @@ static int init_kit4(ui_t *ui, ui_kit_t *k, const ui_theme_t *t) {
     code = ui_sprite_tile_create(ui, 16, 16, pix_spr_icon16, NULL);
     if (code < 0) return UI_ERR_SPRITE_FULL;
     k->spr_icon16 = code;
-   return UI_OK;
+    code = ui_sprite_tile_create(ui, 8, 8, pix_spr_swatch8, NULL);
+    if (code < 0) return UI_ERR_SPRITE_FULL;
+    k->spr_swatch = code;
+    return UI_OK;
 }
 
 static int init_kit8(ui_t *ui, ui_kit_t *k, const ui_theme_t *t) {

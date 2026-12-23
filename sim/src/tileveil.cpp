@@ -48,7 +48,8 @@ void TileVeil::latch_active() {
     a.enable    = (ctrl_ & regs::kCtrlEnable) != 0;
     a.overlay   = (ctrl_ & regs::kCtrlOverlay) != 0;
     a.bypass    = (ctrl_ & regs::kCtrlBypass) != 0;
-    a.sprite_en = (sprite_ctrl_ & 1u) != 0;
+    a.sprite_en = (sprite_ctrl_ & regs::kSpriteCtrlEnable) != 0;
+    a.spr_bank  = (sprite_ctrl_ & regs::kSpriteCtrlPalBank) != 0;
     a.mode_sel  = (ctrl_ & regs::kCtrlModeMask) >> regs::kCtrlModeShift;
     a.w = static_cast<int>(geom_w_);
     a.h = static_cast<int>(geom_h_);
@@ -66,6 +67,8 @@ void TileVeil::latch_active() {
         b.map_h    = bg_regs_[l][5] & 0xFFFFu;
         b.stride   = bg_regs_[l][6] & 0xFFFFu;
         b.alpha    = static_cast<uint8_t>(bg_regs_[l][7] & 0xFFu);
+        b.pal_bank = static_cast<uint8_t>(
+            (bg_regs_[l][7] >> regs::kBgAlphaBankShift) & 3u);
     }
     active_ = a;
 }
@@ -119,7 +122,7 @@ void TileVeil::write(uint32_t offset, uint32_t value) {
         case regs::kRegGeomW:      geom_w_ = value; break;
         case regs::kRegGeomH:      geom_h_ = value; break;
         case regs::kRegBgEnable:   bg_enable_ = value & regs::kBgEnableMask; break;
-        case regs::kRegSpriteCtrl: sprite_ctrl_ = value & regs::kCtrlEnable; break;
+        case regs::kRegSpriteCtrl: sprite_ctrl_ = value & regs::kSpriteCtrlMask; break;
         case regs::kRegSprPatBase: spr_pat_base_ = value & 0xFFFFu; break;
         default:
             if (offset >= regs::kRegBgBase && offset < regs::kRegBgBase + 0x40) {
@@ -127,7 +130,8 @@ void TileVeil::write(uint32_t offset, uint32_t value) {
                 uint32_t off = (offset - regs::kRegBgBase) % regs::kRegBgStride;
                 uint32_t reg = off / 4u;
                 if (reg < 8u) {
-                    uint32_t mask = (reg == 7u) ? 0xFFu : 0xFFFFu;
+                    uint32_t mask = (reg == 7u)
+                        ? (0xFFu | regs::kBgAlphaBankMask) : 0xFFFFu;
                     bg_regs_[l][reg] = value & mask;
                 }
             }
@@ -226,9 +230,10 @@ void TileVeil::compute_layer(const ActiveCfg& cfg, int layer, int x, int y,
     const uint32_t p = pattern_pixel(bpp, pat_base, t, py, px);
     if (p == 0) return;
 
-    const int cidx = (bpp == 4) ? (pal * 16 + static_cast<int>(p))
-                                : static_cast<int>(p);
-    const uint32_t entry = palette_[static_cast<size_t>(cidx & 0xFF)];
+    const int cidx = (bpp == 4)
+        ? (static_cast<int>(bg.pal_bank) * 128 + pal * 16 + static_cast<int>(p))
+        : (static_cast<int>(bg.pal_bank & 1u) * 256 + static_cast<int>(p));
+    const uint32_t entry = palette_[static_cast<size_t>(cidx & 0x1FF)];
     out.valid = true;
     out.high  = prio;
     out.rgb   = entry & 0xFFFFFFu;
@@ -276,7 +281,9 @@ void TileVeil::rasterize_sprites(const ActiveCfg& cfg, int y,
             }
             const uint32_t p = pattern_pixel(4, pat_base, tile_sub, py, px);
             if (p == 0) continue;
-            const uint32_t entry = palette_[static_cast<size_t>((pal * 16 + static_cast<int>(p)) & 0xFF)];
+            const int pidx = (cfg.spr_bank ? 256 : 0) + pal * 16 +
+                             static_cast<int>(p);
+            const uint32_t entry = palette_[static_cast<size_t>(pidx & 0x1FF)];
             SpritePix sp;
             sp.valid  = true;
             sp.behind = behind;

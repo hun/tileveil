@@ -147,6 +147,37 @@ int main() {
                   mock.offsets[1] == regs::kRegClutData &&
                   mock.values[1] == 0xFF123456u,
               "palette set writes packed color");
+
+        mock.offsets.clear();
+        mock.values.clear();
+        ui_palette_set(&ui, 511, ui_rgb(0xAB, 0xCD, 0xEF));
+        check(mock.offsets.size() == 2 && mock.values[0] == 511u &&
+                  mock.values[1] == 0xFFABCDEFu,
+              "palette set upper entry 511");
+        mock.offsets.clear();
+        mock.values.clear();
+        const ui_color_t color = ui_rgb(0x01, 0x02, 0x03);
+        ui_palette_set_bank(&ui, 31, &color, 1);
+        check(mock.offsets.size() == 2 && mock.values[0] == 496u,
+              "palette bank 31 maps to entry 496");
+
+        mock.offsets.clear();
+        mock.values.clear();
+        check(ui_bg_palette_bank(&ui, 1, 3) == UI_OK &&
+                  mock.offsets.size() == 1 &&
+                  mock.offsets[0] == regs::kRegBg1Base + regs::kRegBgAlpha &&
+                  mock.values[0] == (255u | (3u << 8)),
+              "BG palette bank writes alpha+bank bits");
+        check(ui_bg_palette_bank(&ui, 0, 4) == UI_ERR_ARG &&
+                  mock.offsets.size() == 1,
+              "BG palette bank range check");
+        mock.offsets.clear();
+        mock.values.clear();
+        check(ui_sprite_palette_bank(&ui, 1) == UI_OK &&
+                  mock.offsets.size() == 1 &&
+                  mock.offsets[0] == regs::kRegSpriteCtrl &&
+                  mock.values[0] == 3u,
+              "sprite palette bank writes SPRITE_CTRL bit1");
     }
 
     // --- 4bpp kit + widgets rendered through TileVeil ---------------------

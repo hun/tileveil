@@ -50,7 +50,9 @@ static_assert(TILEVEIL_REGS_CTRL_BYPASS_MASK == kCtrlBypass, "CTRL.BYPASS mismat
 static_assert(TILEVEIL_REGS_BG_ENABLE_BG0_MASK == kBgEn0, "BG_ENABLE.BG0 mismatch");
 static_assert(TILEVEIL_REGS_BG_ENABLE_BG1_MASK == kBgEn1, "BG_ENABLE.BG1 mismatch");
 static_assert(TILEVEIL_REGS_BG_ENABLE_BG0_TILE16_MASK == kBgTile16_0, "BG0 tile16 mismatch");
-static_assert(TILEVEIL_REGS_SPRITE_CTRL_ENABLE_MASK == 1u, "SPRITE_CTRL.ENABLE mismatch");
+static_assert(TILEVEIL_REGS_SPRITE_CTRL_ENABLE_MASK == kSpriteCtrlEnable, "SPRITE_CTRL.ENABLE mismatch");
+static_assert(TILEVEIL_REGS_SPRITE_CTRL_PAL_BANK_MASK == kSpriteCtrlPalBank, "SPRITE_CTRL.PAL_BANK mismatch");
+static_assert(TILEVEIL_REGS_BG0_ALPHA_PAL_BANK_MASK == kBgAlphaBankMask, "BG0_ALPHA.PAL_BANK mismatch");
 
 static uint32_t palette_rgb(int idx) {
     uint32_t r = (idx * 37 + 11) & 0xFF;
@@ -108,7 +110,7 @@ struct Rig {
     }
     void bg(int layer, uint32_t map_base, uint32_t pat_base,
             uint16_t sx, uint16_t sy, uint16_t mw, uint16_t mh,
-            uint16_t stride, uint8_t alpha = 255) {
+            uint16_t stride, uint16_t alpha = 255) {
         uint32_t b = kRegBgBase + layer * kRegBgStride;
         wr(b + kRegBgMapBase, map_base);
         wr(b + kRegBgPatBase, pat_base);
@@ -257,7 +259,11 @@ static void test_smoke_regs() {
     tb.write(kRegBgEnable, 0xFFFFFFFFu);
     tileveil_check(tb.read(kRegBgEnable) == kBgEnableMask, "RTL BG_ENABLE mask");
     tb.write(kRegSpriteCtrl, 0xFFFFFFFFu);
-    tileveil_check(tb.read(kRegSpriteCtrl) == 1u, "RTL SPRITE_CTRL mask");
+    tileveil_check(tb.read(kRegSpriteCtrl) == kSpriteCtrlMask,
+                   "RTL SPRITE_CTRL mask");
+    tb.write(kRegBgBase + kRegBgAlpha, 0x3FFu);
+    tileveil_check(tb.read(kRegBgBase + kRegBgAlpha) == 0x3FFu,
+                   "RTL BG_ALPHA alpha+bank readback");
     tb.write(kRegGeomW, 320);
     tb.write(kRegGeomH, 180);
     tileveil_check(tb.read(kRegGeomW) == 320, "RTL GEOM_W");
@@ -437,6 +443,44 @@ static void test_overlay_bypass_and_transparent() {
     capture_overlay(tr, base, texp, 16, 8, false, false, "overlay transparent tile");
 }
 
+static void test_palette_512_and_banks() {
+    // 4bpp BG: bank[1:0]=3, map PAL=7, pixel=15 -> palette entry 511.
+    Rig rig;
+    rig.pat(32, tile4(15));
+    rig.pal(511, 0x112233, 255);
+    rig.map(0, 1u | (7u << 10));
+    rig.bg(0, 0, 0, 0, 0, 1, 1, 1, 255u | (3u << 8));
+    rig.wr(kRegGeomW, 8);
+    rig.wr(kRegGeomH, 8);
+    rig.wr(kRegBgEnable, kBgEn0);
+    rig.wr(kRegCtrl, kCtrlEnable | (kMode8 << kCtrlModeShift));
+    capture_generate(rig, 8, 8, 0, "palette512 4bpp BG bank");
+
+    // 8bpp BG: bank[0]=1, pixel=200 -> palette entry 456.
+    Rig g;
+    g.pat(64, tile8(200));
+    g.pal(456, 0x445566, 255);
+    g.map(0, 1);
+    g.bg(0, 0, 0, 0, 0, 1, 1, 1, 255u | (1u << 8));
+    g.wr(kRegGeomW, 8);
+    g.wr(kRegGeomH, 8);
+    g.wr(kRegBgEnable, kBgEn0);
+    g.wr(kRegCtrl, kCtrlEnable | (kMode11 << kCtrlModeShift));
+    capture_generate(g, 8, 8, 0, "palette512 8bpp BG bank");
+
+    // Sprite: global bank=1, attr PAL=2, pixel=1 -> palette entry 289.
+    Rig s;
+    s.pat(512, tile4(1));
+    s.pal(289, 0x778899, 255);
+    s.wr(kRegSprPatBase, 512);
+    s.oam(0, 0, kSprAttrEnable | (2u << kSprAttrPalShift));
+    s.wr(kRegGeomW, 8);
+    s.wr(kRegGeomH, 8);
+    s.wr(kRegSpriteCtrl, kSpriteCtrlMask);
+    s.wr(kRegCtrl, kCtrlEnable | (kMode8 << kCtrlModeShift));
+    capture_generate(s, 8, 8, 0, "palette512 global sprite bank");
+}
+
 static void test_sparse_1080p_overlay() {
     Rig rig;
     rig.fill_pal();
@@ -480,6 +524,7 @@ int main(int argc, char** argv) {
     test_sprites_generate();
     test_map_geometry_stride_wrap_generate();
     test_overlay_bypass_and_transparent();
+    test_palette_512_and_banks();
     test_sparse_1080p_overlay();
     if (tileveil_tb_failures()) {
         std::fprintf(stderr, "rtl_tileveil: %d failure(s)\n", tileveil_tb_failures());

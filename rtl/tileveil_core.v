@@ -2,13 +2,14 @@
 //
 // Implements EXT modes 8-11 with sparse transparent-tile fast path, palette
 // alpha, 32 4bpp sprites, generate/overlay output, and a shift-add alpha
-// blender. The external line buffer and sprite line RAM are internal SDP RAMs.
-// Map/pattern/palette RAMs and OAM storage live in tileveil_top and are
+// blender. The line buffer and sprite line RAM are SDP RAMs internal to the
+// core. Map/pattern/palette RAMs and OAM storage live in tileveil_top and are
 // accessed through dedicated read ports.
 
 module tileveil_core #(
-    parameter MAX_W       = 1920,
-    parameter LINE_ADDR_W = 11
+    parameter MAX_W        = 1920,
+    parameter LINE_ADDR_W  = 11,
+    parameter GENERATE_ONLY = 0
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -31,6 +32,8 @@ module tileveil_core #(
     input  wire [31:0] bg_map_h_i,
     input  wire [31:0] bg_stride_i,
     input  wire [15:0] bg_alpha_i,      // [7:0] BG0, [15:8] BG1
+    input  wire [3:0]  bg_pal_bank_i,   // [1:0] BG0, [3:2] BG1
+    input  wire        spr_pal_bank_i,  // global sprite palette bank high bit
 
     // Status
     output wire        active_o,
@@ -49,14 +52,14 @@ module tileveil_core #(
 
     // Palette read port (32-bit {alpha8, RGB888})
     output wire        pal_re_o,
-    output wire [7:0]  pal_raddr_o,
+    output wire [8:0]  pal_raddr_o,
     input  wire [31:0] pal_rdata_i,
 
     // OAM read port (synchronous 1-cycle RAMs in top)
     output wire        oam_re_o,
     output wire [4:0]  oam_raddr_o,
     input  wire [31:0] oam_xy_i,
-    input  wire [31:0] oam_attr_i,
+    input  wire [8:0]  oam_attr_i,
 
     // Base video input (overlay mode)
     input  wire [23:0] s_axis_tdata_i,
@@ -141,6 +144,8 @@ module tileveil_core #(
     reg [15:0] cfg_map_w_q [0:1];
     reg [15:0] cfg_map_h_q [0:1];
     reg [7:0]  cfg_alpha_q [0:1];
+    reg [1:0]  cfg_bg_bank_q [0:1];
+    reg        cfg_spr_bank_q;
     reg [15:0] cfg_spr_pat_q;
     reg [15:0] cfg_stride_eff_q [0:1];
     reg        cfg_tile16_q [0:1];
@@ -200,6 +205,7 @@ module tileveil_core #(
             cfg_overlay_q <= 1'b0;
             cfg_bypass_q <= 1'b0;
             cfg_sprite_en_q <= 1'b0;
+            cfg_spr_bank_q <= 1'b0;
             cfg_w_q <= 16'd0;
             cfg_h_q <= 16'd0;
             cfg_spr_pat_q <= 16'd0;
@@ -211,6 +217,7 @@ module tileveil_core #(
                 cfg_map_w_q[ci] <= 16'd0;
                 cfg_map_h_q[ci] <= 16'd0;
                 cfg_alpha_q[ci] <= 8'd0;
+                cfg_bg_bank_q[ci] <= 2'd0;
                 cfg_stride_eff_q[ci] <= 16'd0;
                 cfg_tile16_q[ci] <= 1'b0;
                 cfg_bpp4_q[ci] <= 1'b1;
@@ -237,6 +244,7 @@ module tileveil_core #(
             cfg_overlay_q <= ctrl_overlay_i;
             cfg_bypass_q <= ctrl_bypass_i;
             cfg_sprite_en_q <= ctrl_sprite_en_i;
+            cfg_spr_bank_q <= spr_pal_bank_i;
             cfg_w_q <= geom_w_i[15:0];
             cfg_h_q <= geom_h_i[15:0];
             cfg_spr_pat_q <= spr_pat_base_i & 16'hFFF8;
@@ -255,6 +263,8 @@ module tileveil_core #(
             cfg_map_h_q[1] <= bg_map_h_i[31:16];
             cfg_alpha_q[0] <= bg_alpha_i[7:0];
             cfg_alpha_q[1] <= bg_alpha_i[15:8];
+            cfg_bg_bank_q[0] <= bg_pal_bank_i[1:0];
+            cfg_bg_bank_q[1] <= bg_pal_bank_i[3:2];
 
             cfg_tile16_q[0] <= (ctrl_mode_sel_i == 2'd2) ? 1'b1 :
                                (ctrl_mode_sel_i == 2'd3) ? bg_enable_i[2] : 1'b0;
@@ -359,18 +369,19 @@ module tileveil_core #(
     localparam LINE_DEPTH = (1 << (LINE_ADDR_W + 1));
 
     // Renderer-owned write port
+    localparam LB_W = GENERATE_ONLY ? 24 : 32;
     wire                    lb_we_render;
     wire [LINE_ADDR_W-1:0]  lb_waddr_render;
-    wire [31:0]             lb_wdata_render;
+    wire [LB_W-1:0]         lb_wdata_render;
     wire                    wr_buf;
     // Output-owned read port
     wire                    lb_re_out;
     wire [LINE_ADDR_W-1:0]  lb_raddr_out;
-    wire [31:0]             lb_rdata;
+    wire [LB_W-1:0]         lb_rdata;
     wire                    rd_buf;
 
     tileveil_ram_sdp #(
-        .WIDTH(32), .DEPTH(LINE_DEPTH), .ADDR_W(LINE_ADDR_W + 1)
+        .WIDTH(LB_W), .DEPTH(LINE_DEPTH), .ADDR_W(LINE_ADDR_W + 1)
     ) u_linebuf (
         .clk   (clk),
         .we    (lb_we_render),
@@ -381,16 +392,18 @@ module tileveil_core #(
         .rdata (lb_rdata)
     );
 
-    // Sprite line RAM (24-bit entries: {3'b0, tag[11:0], behind, pal[3:0], pix[3:0]})
+    // Sprite line RAM (9-bit entries: {behind, pal[3:0], pix[3:0]}).
+    // Double-buffered: the active bank is read while the other bank is cleared
+    // during line emission, removing the per-pixel 12-bit line tag.
     wire                    spr_lb_we;
-    wire [LINE_ADDR_W-1:0]  spr_lb_waddr;
-    wire [23:0]             spr_lb_wdata;
+    wire [LINE_ADDR_W:0]    spr_lb_waddr;
+    wire [8:0]              spr_lb_wdata;
     wire                    spr_lb_re;
-    wire [LINE_ADDR_W-1:0]  spr_lb_raddr;
-    wire [23:0]             spr_lb_rdata;
+    wire [LINE_ADDR_W:0]    spr_lb_raddr;
+    wire [8:0]              spr_lb_rdata;
 
     tileveil_ram_sdp #(
-        .WIDTH(24), .DEPTH(1 << LINE_ADDR_W), .ADDR_W(LINE_ADDR_W)
+        .WIDTH(9), .DEPTH(1 << (LINE_ADDR_W + 1)), .ADDR_W(LINE_ADDR_W + 1)
     ) u_sprline (
         .clk   (clk),
         .we    (spr_lb_we),
@@ -424,7 +437,7 @@ module tileveil_core #(
     assign wr_buf = wr_buf_q;
     assign rd_buf = rd_buf_q;
 
-    reg [11:0] line_tag;
+    reg        spr_bank;
     reg [23:0] backdrop_rgb_q;
     reg [LINE_ADDR_W-1:0] clr_idx;
 
@@ -496,13 +509,13 @@ module tileveil_core #(
     reg         s0_valid;
     reg [LINE_ADDR_W-1:0] s0_x;
     reg         s0_l0_opaque, s0_l0_high;
-    reg [7:0]   s0_l0_palidx;
+    reg [8:0]   s0_l0_palidx;
     reg         s0_l1_opaque, s0_l1_high;
-    reg [7:0]   s0_l1_palidx;
+    reg [8:0]   s0_l1_palidx;
     reg         s1_valid;
     reg [LINE_ADDR_W-1:0] s1_x;
     reg         s1_opaque;
-    reg [7:0]   s1_palidx;
+    reg [8:0]   s1_palidx;
     reg [7:0]   s1_layer_alpha;
     reg         s2_valid;
     reg [LINE_ADDR_W-1:0] s2_x;
@@ -640,40 +653,42 @@ module tileveil_core #(
         ? {4'd0, cur_row[0][127:124]} : cur_row[0][127:120];
     wire e0_l0_opaque = cfg_layer_run_q[0] && !cur_trans[0] && (e0_l0_pix != 8'd0);
     wire e0_l0_high = cur_prio[0];
-    wire [7:0] e0_l0_palidx = cfg_bpp4_q[0]
-        ? {1'b0, cur_pal[0], e0_l0_pix[3:0]} : e0_l0_pix;
+    wire [8:0] e0_l0_palidx = cfg_bpp4_q[0]
+        ? {cfg_bg_bank_q[0], cur_pal[0], e0_l0_pix[3:0]}
+        : {cfg_bg_bank_q[0][0], e0_l0_pix};
 
     wire [7:0] e0_l1_pix = cfg_bpp4_q[1]
         ? {4'd0, cur_row[1][127:124]} : cur_row[1][127:120];
     wire e0_l1_opaque = cfg_layer_run_q[1] && !cur_trans[1] && (e0_l1_pix != 8'd0);
     wire e0_l1_high = cur_prio[1];
-    wire [7:0] e0_l1_palidx = cfg_bpp4_q[1]
-        ? {1'b0, cur_pal[1], e0_l1_pix[3:0]} : e0_l1_pix;
+    wire [8:0] e0_l1_palidx = cfg_bpp4_q[1]
+        ? {cfg_bg_bank_q[1], cur_pal[1], e0_l1_pix[3:0]}
+        : {cfg_bg_bank_q[1][0], e0_l1_pix};
 
-    wire s0_spr_valid = cfg_sprite_en_q && (spr_lb_rdata[20:9] == line_tag);
+    wire s0_spr_valid = cfg_sprite_en_q && (spr_lb_rdata[3:0] != 4'd0);
     wire s0_spr_behind = spr_lb_rdata[8];
     wire s0_spr_front = s0_spr_valid && !s0_spr_behind;
     wire s0_spr_back  = s0_spr_valid && s0_spr_behind;
 
     reg        e1_opaque_c;
-    reg [7:0]  e1_palidx_c;
+    reg [8:0]  e1_palidx_c;
     reg [7:0]  e1_alpha_c;
     always @* begin
         e1_opaque_c = 1'b0;
-        e1_palidx_c = 8'd0;
+        e1_palidx_c = 9'd0;
         e1_alpha_c  = 8'd0;
         if (s0_l0_opaque && s0_l0_high) begin
             e1_opaque_c = 1'b1; e1_palidx_c = s0_l0_palidx; e1_alpha_c = cfg_alpha_q[0];
         end else if (s0_l1_opaque && s0_l1_high) begin
             e1_opaque_c = 1'b1; e1_palidx_c = s0_l1_palidx; e1_alpha_c = cfg_alpha_q[1];
         end else if (s0_spr_front) begin
-            e1_opaque_c = 1'b1; e1_palidx_c = spr_lb_rdata[7:0]; e1_alpha_c = 8'hFF;
+            e1_opaque_c = 1'b1; e1_palidx_c = {cfg_spr_bank_q, spr_lb_rdata[7:0]}; e1_alpha_c = 8'hFF;
         end else if (s0_l0_opaque && !s0_l0_high) begin
             e1_opaque_c = 1'b1; e1_palidx_c = s0_l0_palidx; e1_alpha_c = cfg_alpha_q[0];
         end else if (s0_l1_opaque && !s0_l1_high) begin
             e1_opaque_c = 1'b1; e1_palidx_c = s0_l1_palidx; e1_alpha_c = cfg_alpha_q[1];
         end else if (s0_spr_back) begin
-            e1_opaque_c = 1'b1; e1_palidx_c = spr_lb_rdata[7:0]; e1_alpha_c = 8'hFF;
+            e1_opaque_c = 1'b1; e1_palidx_c = {cfg_spr_bank_q, spr_lb_rdata[7:0]}; e1_alpha_c = 8'hFF;
         end
     end
 
@@ -715,7 +730,7 @@ module tileveil_core #(
     // Palette read port mux: frame-init backdrop read or emitter palette read.
     assign pal_re_o = (r_state == RS_FRAME_INIT0) ? 1'b1 :
                       (s1_valid && s1_opaque);
-    assign pal_raddr_o = (r_state == RS_FRAME_INIT0) ? 8'd0 : s1_palidx;
+    assign pal_raddr_o = (r_state == RS_FRAME_INIT0) ? 9'd0 : s1_palidx;
 
     // Compose / line-buffer write
     wire [7:0]  pal_alpha_w = pal_rdata_i[31:24];
@@ -725,7 +740,13 @@ module tileveil_core #(
     wire [23:0] comp_rgb_w = s2_opaque ? pal_rdata_i[23:0] : backdrop_rgb_q;
     assign lb_we_render = s2_valid;
     assign lb_waddr_render = s2_x;
-    assign lb_wdata_render = {eff_alpha_w, comp_rgb_w};
+    generate
+        if (GENERATE_ONLY) begin : g_lb_rgb
+            assign lb_wdata_render = comp_rgb_w;
+        end else begin : g_lb_rgba
+            assign lb_wdata_render = {eff_alpha_w, comp_rgb_w};
+        end
+    endgenerate
 
     // -----------------------------------------------------------------------
     // Output engine state
@@ -788,7 +809,14 @@ module tileveil_core #(
 
     // Blend arithmetic
     wire [23:0] lb_rgb_w = lb_rdata[23:0];
-    wire [7:0]  lb_alpha_w = lb_rdata[31:24];
+    wire [7:0]  lb_alpha_w;
+    generate
+        if (GENERATE_ONLY) begin : g_lb_alpha_zero
+            assign lb_alpha_w = 8'd0;
+        end else begin : g_lb_alpha
+            assign lb_alpha_w = lb_rdata[31:24];
+        end
+    endgenerate
     wire signed [8:0] bd_r = $signed({1'b0, b0_ov[23:16]}) -
                              $signed({1'b0, b0_base[23:16]});
     wire signed [8:0] bd_g = $signed({1'b0, b0_ov[15:8]}) -
@@ -861,7 +889,7 @@ module tileveil_core #(
     assign oam_re_o = (r_state == RS_SPR_FILL) && (spr_phase == SP_SCAN);
     assign oam_raddr_o = spr_scan_idx;
 
-    // Sprite fill combinational decode from OAM async read
+    // Sprite fill combinational decode from OAM read data
     wire [11:0] sp_x_raw_w = oam_xy_i[11:0];
     wire [11:0] sp_y_raw_w = oam_xy_i[23:12];
     wire [7:0]  sp_tile_raw_w = oam_xy_i[31:24];
@@ -889,28 +917,33 @@ module tileveil_core #(
 
     // Sprite line RAM combinational write mux
     reg spr_lb_we_c;
-    reg [LINE_ADDR_W-1:0] spr_lb_waddr_c;
-    reg [23:0] spr_lb_wdata_c;
+    reg [LINE_ADDR_W:0] spr_lb_waddr_c;
+    reg [8:0] spr_lb_wdata_c;
     always @* begin
         spr_lb_we_c = 1'b0;
-        spr_lb_waddr_c = {LINE_ADDR_W{1'b0}};
-        spr_lb_wdata_c = 24'd0;
+        spr_lb_waddr_c = {(LINE_ADDR_W + 1){1'b0}};
+        spr_lb_wdata_c = 9'd0;
         if (r_state == RS_SPR_CLEAR) begin
             spr_lb_we_c = 1'b1;
-            spr_lb_waddr_c = clr_idx;
-            spr_lb_wdata_c = 24'd0;
+            spr_lb_waddr_c = {1'b0, clr_idx};
+            spr_lb_wdata_c = 9'd0;
+        end else if ((r_state == RS_EMIT_RUN) && emit_fire && cfg_sprite_en_q) begin
+            // Clear the inactive bank for the next line while emitting.
+            spr_lb_we_c = 1'b1;
+            spr_lb_waddr_c = {~spr_bank, emit_x[LINE_ADDR_W-1:0]};
+            spr_lb_wdata_c = 9'd0;
         end else if ((r_state == RS_SPR_FILL) && (spr_phase == SP_WRITE) &&
                      (sp_pix_cur != 4'd0) && sp_sx_in_range) begin
             spr_lb_we_c = 1'b1;
-            spr_lb_waddr_c = sp_sx[LINE_ADDR_W-1:0];
-            spr_lb_wdata_c = {3'b000, line_tag, sp_behind, sp_pal, sp_pix_cur};
+            spr_lb_waddr_c = {spr_bank, sp_sx[LINE_ADDR_W-1:0]};
+            spr_lb_wdata_c = {sp_behind, sp_pal, sp_pix_cur};
         end
     end
     assign spr_lb_we = spr_lb_we_c;
     assign spr_lb_waddr = spr_lb_waddr_c;
     assign spr_lb_wdata = spr_lb_wdata_c;
-    assign spr_lb_re = emit_fire;
-    assign spr_lb_raddr = emit_x[LINE_ADDR_W-1:0];
+    assign spr_lb_re = emit_fire && cfg_sprite_en_q;
+    assign spr_lb_raddr = {spr_bank, emit_x[LINE_ADDR_W-1:0]};
 
     // -----------------------------------------------------------------------
     // Renderer sequential logic
@@ -924,7 +957,7 @@ module tileveil_core #(
             wr_buf_q <= 1'b0;
             buf_full <= 2'b00;
             frame_toggle_q <= 1'b0;
-            line_tag <= 12'd0;
+            spr_bank <= 1'b0;
             backdrop_rgb_q <= 24'd0;
             clr_idx <= {LINE_ADDR_W{1'b0}};
             s0_valid <= 1'b0; s1_valid <= 1'b0; s2_valid <= 1'b0;
@@ -1171,6 +1204,7 @@ module tileveil_core #(
             case (r_state)
                 RS_FRAME_INIT0: begin
                     render_y <= 16'd0;
+                    spr_bank <= 1'b0;
                     line_ty[0] <= start_ty_q[0];
                     line_ly[0] <= start_ly_q[0];
                     line_row_base[0] <= start_row_base_q[0];
@@ -1200,7 +1234,6 @@ module tileveil_core #(
                         r_state <= RS_LINE_INIT;
                 end
                 RS_LINE_INIT: begin
-                    line_tag <= render_y[11:0] + 12'd1;
                     for (ri = 0; ri < 2; ri = ri + 1) begin
                         pf_tx[ri] <= start_tx_q[ri];
                         pf_rem[ri] <= cfg_layer_run_q[ri] ? cfg_w_q : 16'd0;
@@ -1246,7 +1279,7 @@ module tileveil_core #(
                                 end
                             end else begin
                                 sp_x_s <= sp_x_s_w;
-                                sp_behind <= oam_attr_i[4];
+                                sp_behind <= oam_attr_i[8];
                                 sp_pal <= oam_attr_i[7:4];
                                 sp_hflip <= oam_attr_i[1];
                                 sp_size16 <= oam_attr_i[3];
@@ -1420,6 +1453,8 @@ module tileveil_core #(
                 RS_LINE_DONE: begin
                     buf_full[wr_buf_q] <= 1'b1;
                     wr_buf_q <= ~wr_buf_q;
+                    if (cfg_sprite_en_q)
+                        spr_bank <= ~spr_bank;
                     if (cfg_layer_run_q[0]) begin
                         if (line_ly[0] == (cfg_tile16_q[0] ? 4'd15 : 4'd7)) begin
                             line_ly[0] <= 4'd0;

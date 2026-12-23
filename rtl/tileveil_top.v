@@ -1,13 +1,14 @@
 // tileveil_top.v — TileVeil top level.
 //
 // Compact AXI4-Lite CSR block (Cheby), write apertures, working-set RAMs
-// (map 8192x16, packed pattern 1024x64 with byte writes, palette 256x32,
-// 32-entry OAM XY/attr), the TileVeil scanline core, and a small stream output
-// FIFO. See README.md and docs/ARCHITECTURE.md.
+// (map 8192x16, packed pattern 1024x64 with byte writes, palette 512x32,
+// 32-entry OAM XY 32-bit plus 9-bit attributes), the TileVeil scanline core,
+// and a small stream output FIFO. See README.md and docs/ARCHITECTURE.md.
 
 module tileveil_top #(
-    parameter MAX_W       = 1920,
-    parameter LINE_ADDR_W = 11
+    parameter MAX_W         = 1920,
+    parameter LINE_ADDR_W   = 11,
+    parameter GENERATE_ONLY = 0
 ) (
     input  wire        aclk,
     input  wire        areset_n,
@@ -55,14 +56,16 @@ module tileveil_top #(
     wire [1:0]  ctrl_mode_sel;
     wire [31:0] geom_w, geom_h;
     wire        bg_en0, bg_en1, bg_tile16_0, bg_tile16_1;
-    wire        sprite_en;
+    wire        sprite_en, sprite_pal_bank;
     wire [31:0] spr_pat_base;
     wire [15:0] bg0_map_base, bg0_pat_base, bg0_scroll_x, bg0_scroll_y;
     wire [15:0] bg0_map_w, bg0_map_h, bg0_stride;
     wire [7:0]  bg0_alpha;
+    wire [1:0]  bg0_pal_bank;
     wire [15:0] bg1_map_base, bg1_pat_base, bg1_scroll_x, bg1_scroll_y;
     wire [15:0] bg1_map_w, bg1_map_h, bg1_stride;
     wire [7:0]  bg1_alpha;
+    wire [1:0]  bg1_pal_bank;
 
     wire [31:0] clut_wr, clut_data;
     wire        clut_wr_stb, clut_data_stb;
@@ -114,6 +117,7 @@ module tileveil_top #(
         .BG_ENABLE_BG0_TILE16_o (bg_tile16_0),
         .BG_ENABLE_BG1_TILE16_o (bg_tile16_1),
         .SPRITE_CTRL_ENABLE_o(sprite_en),
+        .SPRITE_CTRL_PAL_BANK_o(sprite_pal_bank),
         .SPR_PAT_BASE_o      (spr_pat_base),
         .BG0_MAP_BASE_INDEX_o(bg0_map_base),
         .BG0_PAT_BASE_OFFSET_o(bg0_pat_base),
@@ -123,6 +127,7 @@ module tileveil_top #(
         .BG0_MAP_H_VALUE_o   (bg0_map_h),
         .BG0_STRIDE_VALUE_o  (bg0_stride),
         .BG0_ALPHA_ALPHA_o   (bg0_alpha),
+        .BG0_ALPHA_PAL_BANK_o(bg0_pal_bank),
         .BG1_MAP_BASE_INDEX_o(bg1_map_base),
         .BG1_PAT_BASE_OFFSET_o(bg1_pat_base),
         .BG1_SCROLL_X_SCROLL_o(bg1_scroll_x),
@@ -131,6 +136,7 @@ module tileveil_top #(
         .BG1_MAP_H_VALUE_o   (bg1_map_h),
         .BG1_STRIDE_VALUE_o  (bg1_stride),
         .BG1_ALPHA_ALPHA_o   (bg1_alpha),
+        .BG1_ALPHA_PAL_BANK_o(bg1_pal_bank),
         .CLUT_WR_o           (clut_wr),
         .CLUT_WR_wr_o        (clut_wr_stb),
         .CLUT_DATA_o         (clut_data),
@@ -157,7 +163,7 @@ module tileveil_top #(
     // Apertures
     // -----------------------------------------------------------------------
     wire        clut_we, map_we, pat_we, oam_we, oam_attr_we;
-    wire [7:0]  clut_addr;
+    wire [8:0]  clut_addr;
     wire [31:0] clut_wdata;
     wire [12:0] map_addr;
     wire [15:0] map_wdata;
@@ -214,13 +220,14 @@ module tileveil_top #(
     wire        map_re, pat_re, pal_re;
     wire [12:0] map_raddr;
     wire [9:0]  pat_raddr;
-    wire [7:0]  pal_raddr;
+    wire [8:0]  pal_raddr;
     wire [15:0] map_rdata;
     wire [63:0] pat_rdata;
     wire [31:0] pal_rdata;
     wire        core_oam_re;
     wire [4:0]  core_oam_raddr;
-    wire [31:0] core_oam_xy, core_oam_attr;
+    wire [31:0] core_oam_xy;
+    wire [8:0]  core_oam_attr;
 
     tileveil_ram_sdp #(
         .WIDTH(16), .DEPTH(8192), .ADDR_W(13)
@@ -246,7 +253,7 @@ module tileveil_top #(
     );
 
     tileveil_ram_sdp #(
-        .WIDTH(32), .DEPTH(256), .ADDR_W(8)
+        .WIDTH(32), .DEPTH(512), .ADDR_W(9)
     ) u_palette_ram (
         .clk   (aclk),
         .we    (clut_we),
@@ -270,12 +277,12 @@ module tileveil_top #(
     );
 
     tileveil_ram_sdp #(
-        .WIDTH(32), .DEPTH(32), .ADDR_W(5)
+        .WIDTH(9), .DEPTH(32), .ADDR_W(5)
     ) u_oam_attr_ram (
         .clk   (aclk),
         .we    (oam_attr_we),
         .waddr (oam_attr_addr),
-        .wdata (oam_attr_wdata),
+        .wdata (oam_attr_wdata[8:0]),
         .re    (core_oam_re),
         .raddr (core_oam_raddr),
         .rdata (core_oam_attr)
@@ -295,10 +302,12 @@ module tileveil_top #(
     wire [31:0] bg_map_h_bus    = {bg1_map_h, bg0_map_h};
     wire [31:0] bg_stride_bus   = {bg1_stride, bg0_stride};
     wire [15:0] bg_alpha_bus    = {bg1_alpha, bg0_alpha};
+    wire [3:0]  bg_pal_bank_bus = {bg1_pal_bank, bg0_pal_bank};
     wire [3:0]  bg_enable_bus   = {bg_tile16_1, bg_tile16_0, bg_en1, bg_en0};
 
     tileveil_core #(
-        .MAX_W(MAX_W), .LINE_ADDR_W(LINE_ADDR_W)
+        .MAX_W(MAX_W), .LINE_ADDR_W(LINE_ADDR_W),
+        .GENERATE_ONLY(GENERATE_ONLY)
     ) u_core (
         .clk              (aclk),
         .rst_n            (areset_n),
@@ -319,6 +328,8 @@ module tileveil_top #(
         .bg_map_h_i       (bg_map_h_bus),
         .bg_stride_i      (bg_stride_bus),
         .bg_alpha_i       (bg_alpha_bus),
+        .bg_pal_bank_i    (bg_pal_bank_bus),
+        .spr_pal_bank_i   (sprite_pal_bank),
         .active_o         (core_active),
         .busy_o           (core_busy),
         .frame_toggle_o   (frame_toggle),

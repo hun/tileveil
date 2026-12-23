@@ -110,6 +110,17 @@ int main(int argc, char** argv) {
     st.overlay.cross_y = 250;
     render_compare(hw, st, "hw overlay modified");
 
+    st.hi_pal = true;
+    st.screen = TileVeilScreen::Menu;
+    render_compare(hw, st, "hw menu hi-pal");
+    st.screen = TileVeilScreen::Measure;
+    render_compare(hw, st, "hw measure hi-pal");
+    st.screen = TileVeilScreen::Sprites;
+    render_compare(hw, st, "hw sprites hi-pal");
+    st.overlay = TileVeilOverlayState{};
+    st.screen = TileVeilScreen::Overlay;
+    render_compare(hw, st, "hw overlay hi-pal");
+
     check(hw.errors() == 0, "HwTileVeil errors");
     if (tileveil_tb_failures() != 0) {
         std::fprintf(stderr, "FAIL: %d Verilator harness failure(s)\n",

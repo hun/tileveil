@@ -102,7 +102,7 @@ enum {
     UI_SPR_HFLIP  = 1u << 1,
     UI_SPR_VFLIP  = 1u << 2,
     UI_SPR_SIZE16 = 1u << 3,
-    UI_SPR_BEHIND = 1u << 4,
+    UI_SPR_BEHIND = 1u << 8,
 };
 
 typedef struct {
@@ -147,6 +147,8 @@ int  ui_sprite_tile_create(ui_t *ui, int width, int height,
 
 void ui_palette_set(ui_t *ui, int index, ui_color_t color);
 void ui_palette_set_bank(ui_t *ui, int bank, const ui_color_t *colors, int count);
+int  ui_bg_palette_bank(ui_t *ui, int layer, int bank);
+int  ui_sprite_palette_bank(ui_t *ui, int bank);
 
 int  ui_map_put(ui_t *ui, int layer, int tx, int ty, int tile, int pal,
                 unsigned flags);
@@ -233,6 +235,7 @@ typedef struct {
     int spr_cursor;       // relative 4bpp sprite tile codes
     int spr_marker;
     int spr_icon16;
+    int spr_swatch;       // 8x8 15-color palette swatch (4bpp modes)
 } ui_kit_t;
 
 typedef struct {

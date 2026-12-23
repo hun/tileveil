@@ -135,7 +135,6 @@ module tileveil_vga_bridge #(
             state      <= V_IDLE;
             h_cnt      <= 16'd0;
             v_cnt      <= 16'd0;
-            rd_data    <= 24'd0;
         end else begin
             // Input line-buffer writer.
             if (wr_fire) begin

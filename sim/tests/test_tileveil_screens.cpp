@@ -72,6 +72,10 @@ int main(int argc, char** argv) {
         check_px(f, 300, 83, kColTrack, "menu: bar track");
         check(region_has(f, 200, 24, 311, 207, kColText),
               "menu: status text visible");
+        check_px(f, 220, 142, rgb(224, 252, 255),
+                 "menu: base palette swatch ramp");
+        check_px(f, 232, 136, kColSelectBg,
+                 "menu: base selected-bank swatch");
     }
 
     // --- Screen 2: 8bpp measurement panel (mode 11) ----------------------
@@ -119,6 +123,96 @@ int main(int argc, char** argv) {
               "sprites: 8x8 sprite 1");
         check(region_has(f, 0, 0, 103, 207, kColText),
               "sprites: info text visible");
+    }
+
+    // --- Upper palette banks selected through BG/sprite bank bits -------
+    {
+        TileVeilState st;
+        st.hi_pal = true;
+        Frame menu;
+        render_tileveil_screen(TileVeilScreen::Menu, menu, st);
+        check_px(menu, 188, 52, rgb(118, 72, 168),
+                 "hi-pal menu: selected row uses BG bank bits");
+        check_px(menu, 19, 49, rgb(192, 132, 252),
+                 "hi-pal menu: cursor uses global sprite bank");
+        check_px(menu, 220, 142, rgb(255, 244, 224),
+                 "hi-pal menu: thermal palette swatch end");
+        check_px(menu, 232, 136, rgb(82, 46, 124),
+                 "hi-pal menu: upper selected-bank swatch");
+
+        st.screen = TileVeilScreen::Measure;
+        Frame measure;
+        render_tileveil_screen(TileVeilScreen::Measure, measure, st);
+        check_px(measure, 4, 100, rgb(24, 16, 32),
+                 "hi-pal measure: ember background");
+        check_px(measure, 84, 24, rgb(108, 78, 120),
+                 "hi-pal measure: ember panel border");
+        check(region_has(measure, 160, 40, 303, 191, rgb(20, 24, 110)),
+              "hi-pal measure: heat ramp waveform");
+        check(region_has(measure, 160, 40, 303, 191, rgb(8, 52, 80)),
+              "hi-pal measure: aurora glow ramp");
+        check_px(measure, 216, 184, rgb(255, 64, 64),
+                 "hi-pal measure: upper spectrum start");
+        check_px(measure, 239, 191, rgb(255, 84, 208),
+                 "hi-pal measure: upper spectrum end");
+        check(region_has(measure, 150, 60, 320, 220, rgb(192, 132, 252)),
+              "hi-pal measure: upper marker palette");
+
+        st.screen = TileVeilScreen::Sprites;
+        Frame sprites;
+        render_tileveil_screen(TileVeilScreen::Sprites, sprites, st);
+        check_px(sprites, 130, 54, rgb(192, 132, 252),
+                 "hi-pal sprites: amethyst upper icon bank");
+        check_px(sprites, 186, 54, rgb(251, 146, 60),
+                 "hi-pal sprites: ember upper icon bank");
+        check_px(sprites, 130, 114, rgb(96, 165, 250),
+                 "hi-pal sprites: azure upper icon bank");
+        check_px(sprites, 186, 114, rgb(250, 204, 21),
+                 "hi-pal sprites: gold upper icon bank");
+        check_px(sprites, 26, 184, rgb(192, 132, 252),
+                 "hi-pal sprites: upper sprite swatch bank 24");
+        check_px(sprites, 86, 192, rgb(217, 70, 239),
+                 "hi-pal sprites: upper sprite swatch bank 31");
+
+        st.screen = TileVeilScreen::Overlay;
+        Frame base;
+        tileveil_make_overlay_base(base);
+        Frame overlay;
+        render_tileveil_screen(TileVeilScreen::Overlay, overlay, st);
+        const Pixel panel_want =
+            blend_px(rgb(56, 38, 26), base.get(328, 72), 170);
+        check_px(overlay, 328, 72, panel_want,
+                 "hi-pal overlay: ember glass panel blend");
+        check(region_has(overlay, 16, 16, 367, 95, rgb(255, 212, 128)),
+              "hi-pal overlay: ember title text");
+        check(region_has(overlay, 432, 128, 575, 143, rgb(132, 235, 180)),
+              "hi-pal overlay: success text role");
+        const Pixel sel_want = blend_px(rgb(82, 46, 124), base.get(232, 376), 200);
+        check_px(overlay, 232, 376, sel_want,
+                 "hi-pal overlay: selected row upper bank blend");
+        const Pixel cross_want =
+            blend_px(kColWhite, base.get(519, 249), 235);
+        check_px(overlay, 519, 249, cross_want,
+                 "hi-pal overlay: marker upper bank blend");
+        check(region_has(overlay, 32, 368, 47, 383, rgb(192, 132, 252)),
+              "hi-pal overlay: cursor upper sprite palette");
+    }
+
+    // Reusing one model across screens must latch each screen's active config.
+    {
+        TileVeil shared;
+        TileVeilState st;
+        Frame first;
+        render_tileveil_screen_with(shared, TileVeilScreen::Menu, first, st);
+        st.hi_pal = true;
+        st.screen = TileVeilScreen::Measure;
+        Frame reused;
+        render_tileveil_screen_with(shared, TileVeilScreen::Measure,
+                                    reused, st);
+        Frame fresh;
+        render_tileveil_screen(TileVeilScreen::Measure, fresh, st);
+        check(frame_diff(reused, fresh) == 0,
+              "reused model matches fresh hi-pal measure");
     }
 
     // --- Screen 4: sparse 16x16 overlay over live-video base (mode 10) ---
@@ -182,6 +276,17 @@ int main(int argc, char** argv) {
         check(frame_diff(base_menu, f) > 100, "interactive: menu redraw");
         r = tileveil_handle_key(st, TileVeilKey::F3);
         check(r.quit, "interactive: menu F3 quits");
+    }
+    {
+        TileVeilState st;
+        st.screen = TileVeilScreen::Menu;
+        Frame lo;
+        render_tileveil_screen(TileVeilScreen::Menu, lo, st);
+        TileVeilKeyResult r = tileveil_handle_key(st, TileVeilKey::Bank);
+        check(r.changed && st.hi_pal, "interactive: palette bank toggle");
+        Frame hi;
+        render_tileveil_screen(TileVeilScreen::Menu, hi, st);
+        check(frame_diff(lo, hi) > 100, "interactive: palette bank redraw");
     }
     {
         TileVeilState st;

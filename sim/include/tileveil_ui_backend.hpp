@@ -35,9 +35,12 @@ inline ui_backend_t ui_tileveil_model_backend(TileVeil &p) {
     return b;
 }
 
-// Model updates are immediate; hardware targets disable the core and let the
-// previous frame flush before the toolkit overwrites RAM/CSRs.
-inline void tileveil_begin_update(TileVeil &) {}
+// Model updates are immediate, but drop CTRL.ENABLE before overwriting RAM so
+// the next enable takes a rising edge and latches the new configuration when a
+// model instance is reused across screens.
+inline void tileveil_begin_update(TileVeil &p) {
+    p.write(regs::kRegCtrl, 0);
+}
 
 template <typename Backend>
 inline void tileveil_begin_update(Backend &p) {

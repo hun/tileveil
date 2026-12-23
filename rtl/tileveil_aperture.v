@@ -15,7 +15,7 @@ module tileveil_aperture (
     input  wire [31:0] clut_data_i,
     input  wire        clut_data_wr_i,
     output reg         clut_we_o,
-    output reg  [7:0]  clut_addr_o,
+    output reg  [8:0]  clut_addr_o,
     output reg  [31:0] clut_data_o,
 
     // Map aperture
@@ -76,7 +76,7 @@ module tileveil_aperture (
             pat_we_o <= 1'b0;
             oam_we_o <= 1'b0;
             oam_attr_we_o <= 1'b0;
-            clut_addr_o <= 8'd0;
+            clut_addr_o <= 9'd0;
             clut_data_o <= 32'd0;
             map_addr_o <= 13'd0;
             map_data_o <= 16'd0;
@@ -96,15 +96,15 @@ module tileveil_aperture (
 
             if (clut_idx_wr_i) begin
                 clut_idx <= clut_idx_i;
-                clut_in_range_q <= (clut_idx_i < 32'd256);
+                clut_in_range_q <= (clut_idx_i < 32'd512);
             end else if (clut_data_wr_i) begin
                 if (clut_in_range_q) begin
                     clut_we_o <= 1'b1;
-                    clut_addr_o <= clut_idx[7:0];
+                    clut_addr_o <= clut_idx[8:0];
                     clut_data_o <= clut_data_i;
                 end
                 clut_idx <= clut_idx + 32'd1;
-                clut_in_range_q <= (clut_idx < 32'd255);
+                clut_in_range_q <= (clut_idx < 32'd511);
             end
 
             if (map_idx_wr_i) begin

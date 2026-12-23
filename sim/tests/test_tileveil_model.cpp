@@ -33,7 +33,7 @@ static void wr_map(TileVeil& p, int idx, uint16_t e) {
 static void wr_bg(TileVeil& p, int layer, uint32_t map_base, uint32_t pat_base,
                   uint16_t scroll_x, uint16_t scroll_y,
                   uint16_t map_w, uint16_t map_h, uint16_t stride,
-                  uint8_t alpha = 255) {
+                  uint16_t alpha = 255) {
     uint32_t base = kRegBgBase + layer * kRegBgStride;
     p.write(base + kRegBgMapBase, map_base);
     p.write(base + kRegBgPatBase, pat_base);
@@ -341,6 +341,14 @@ static void test_sprites() {
     CHECK(f.get(12, 0) == palette_rgb(3 * 16 + 5), "16x16 sprite hflip palette");
     CHECK(f.get(20, 0) == palette_rgb(3 * 16 + 4), "16x16 sprite hflip right half");
 
+    // BEHIND must not alias the palette bank LSB.
+    p.write(kRegOamAttrWr, 2);
+    p.write(kRegOamAttrData, 0);
+    Frame fb;
+    p.render_frame(fb);
+    CHECK(fb.get(4, 2) == palette_rgb(2 * 16 + 1),
+          "sprite BEHIND independent of palette LSB");
+
     // Overlay transition: sprite alpha 100 over base.
     TileVeil q;
     wr_pal(q, 0, 0x000000, 255);
@@ -430,7 +438,7 @@ static void test_register_aperture_bounds() {
     p.write(kRegBgEnable, 0xFFFFFFFFu);
     CHECK(p.read(kRegBgEnable) == kBgEnableMask, "BG_ENABLE mask");
     p.write(kRegSpriteCtrl, 0xFFFFFFFFu);
-    CHECK(p.read(kRegSpriteCtrl) == 1u, "SPRITE_CTRL mask");
+    CHECK(p.read(kRegSpriteCtrl) == kSpriteCtrlMask, "SPRITE_CTRL mask");
     p.write(kRegCtrl, 0);  // disable before configuring the scene
     // Aperture auto-increment: write two palette entries at 10,11.
     p.write(kRegClutWr, 10);
@@ -457,6 +465,66 @@ static void test_register_aperture_bounds() {
     CHECK(f.get(1, 0) == rgb(0x44, 0x55, 0x66), "palette aperture entry 11");
 }
 
+static void test_palette_512_and_banks() {
+    // 4bpp BG: bank[1:0] = 3, map PAL = 7, pixel = 15 -> palette index 511.
+    TileVeil p;
+    wr_pat(p, 32, tile4(std::vector<std::vector<uint8_t>>(8,
+                          std::vector<uint8_t>(8, 15))));
+    wr_pal(p, 511, 0x112233, 255);
+    wr_map(p, 0, 1u | (7u << kMapPalShift));
+    wr_bg(p, 0, 0, 0, 0, 0, 1, 1, 1,
+          255u | (3u << kBgAlphaBankShift));
+    CHECK(p.read(kRegBgBase + kRegBgAlpha) ==
+              (255u | (3u << kBgAlphaBankShift)),
+          "BG_ALPHA alpha+bank readback");
+    p.write(kRegGeomW, 8);
+    p.write(kRegGeomH, 8);
+    p.write(kRegBgEnable, kBgEn0);
+    p.write(kRegCtrl, kCtrlEnable | (kMode8 << kCtrlModeShift));
+    Frame f;
+    p.render_frame(f);
+    CHECK(p.read(kRegBgBase + kRegBgAlpha) ==
+              (255u | (3u << kBgAlphaBankShift)),
+          "BG_ALPHA bank persists instead of aliasing alpha");
+    CHECK(f.get(0, 0) == rgb(0x11, 0x22, 0x33),
+          "4bpp BG bank addresses palette entry 511");
+
+    // 8bpp BG: bank[0] = 1, pixel = 200 -> palette index 456.
+    TileVeil g;
+    wr_pat(g, 64, tile8(std::vector<std::vector<uint8_t>>(8,
+                         std::vector<uint8_t>(8, 200))));
+    wr_pal(g, 456, 0x445566, 255);
+    wr_map(g, 0, 1);
+    wr_bg(g, 0, 0, 0, 0, 0, 1, 1, 1, 255u | (1u << kBgAlphaBankShift));
+    g.write(kRegGeomW, 8);
+    g.write(kRegGeomH, 8);
+    g.write(kRegBgEnable, kBgEn0);
+    g.write(kRegCtrl, kCtrlEnable | (kMode11 << kCtrlModeShift));
+    Frame fg;
+    g.render_frame(fg);
+    CHECK(fg.get(0, 0) == rgb(0x44, 0x55, 0x66),
+          "8bpp BG bank addresses palette entry 456");
+
+    // Sprite: global bank = 1, attr PAL = 2, pixel = 1 -> index 289.
+    TileVeil s;
+    wr_pat(s, 512, tile4(std::vector<std::vector<uint8_t>>(8,
+                          std::vector<uint8_t>(8, 1))));
+    wr_pal(s, 289, 0x778899, 255);
+    s.write(kRegSprPatBase, 512);
+    s.write(kRegOamWr, 0);
+    s.write(kRegOamData, 0);
+    s.write(kRegOamAttrWr, 0);
+    s.write(kRegOamAttrData, kSprAttrEnable | (2u << kSprAttrPalShift));
+    s.write(kRegGeomW, 8);
+    s.write(kRegGeomH, 8);
+    s.write(kRegSpriteCtrl, kSpriteCtrlEnable | kSpriteCtrlPalBank);
+    s.write(kRegCtrl, kCtrlEnable | (kMode8 << kCtrlModeShift));
+    Frame fs;
+    s.render_frame(fs);
+    CHECK(fs.get(0, 0) == rgb(0x77, 0x88, 0x99),
+          "global sprite bank addresses palette entry 289");
+}
+
 int main() {
     test_mode8_basic_and_transparent_tile();
     test_mode9_priority_and_layer_alpha();
@@ -465,6 +533,7 @@ int main() {
     test_sprites();
     test_overlay_transparent_bypass_and_sparse_hd();
     test_register_aperture_bounds();
+    test_palette_512_and_banks();
     if (failures) {
         std::fprintf(stderr, "test_tileveil_model: %d failure(s)\n", failures);
         return 1;

@@ -2,7 +2,8 @@
 //
 // Implements the sparse EXT overlay profile: modes 8-11, per-layer map
 // geometry/stride/wrap, H/V flip, tile code 0 transparent tile, 8-bit layer
-// and palette alpha, 32 4bpp sprites, generate mode, and overlay blending.
+// and palette alpha, 512-entry banked palette, 32 4bpp sprites, generate mode,
+// and overlay blending.
 
 #pragma once
 
@@ -42,6 +43,7 @@ private:
         uint32_t map_h    = 0;
         uint32_t stride   = 0;
         uint8_t  alpha    = 0;
+        uint8_t  pal_bank = 0;
     };
 
     struct ActiveCfg {
@@ -49,6 +51,7 @@ private:
         bool     overlay   = false;
         bool     bypass    = false;
         bool     sprite_en = false;
+        bool     spr_bank  = false;
         uint32_t mode_sel  = 0;  // 0..3 => modes 8..11
         int      w         = 0;
         int      h         = 0;

@@ -73,7 +73,8 @@ control bus. Configure the core through the normal CSRs, for example:
    the VGA DAC/connector; drive `clk` from the 25 MHz pixel-clock source.
 
 The bridge timing parameters can be overridden if `tileveil_vga_bridge` is
-instantiated directly, but `tileveil_vga_top` fixes the core `MAX_W` to 640.
+instantiated directly; `tileveil_vga_top` defaults the core `MAX_W` to 640 to
+match the bridge timing.
 
 ## Synthesis
 

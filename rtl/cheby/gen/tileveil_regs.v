@@ -46,6 +46,7 @@ module tileveil_regs
 
     // REG SPRITE_CTRL
     output  wire SPRITE_CTRL_ENABLE_o,
+    output  wire SPRITE_CTRL_PAL_BANK_o,
 
     // REG SPR_PAT_BASE
     output  wire [31:0] SPR_PAT_BASE_o,
@@ -73,6 +74,7 @@ module tileveil_regs
 
     // REG ALPHA
     output  wire [7:0] BG0_ALPHA_ALPHA_o,
+    output  wire [1:0] BG0_ALPHA_PAL_BANK_o,
 
     // REG MAP_BASE
     output  wire [15:0] BG1_MAP_BASE_INDEX_o,
@@ -97,6 +99,7 @@ module tileveil_regs
 
     // REG ALPHA
     output  wire [7:0] BG1_ALPHA_ALPHA_o,
+    output  wire [1:0] BG1_ALPHA_PAL_BANK_o,
 
     // REG CLUT_WR
     output  wire [31:0] CLUT_WR_o,
@@ -170,6 +173,7 @@ module tileveil_regs
   reg BG_ENABLE_wreq;
   wire BG_ENABLE_wack;
   reg SPRITE_CTRL_ENABLE_reg;
+  reg SPRITE_CTRL_PAL_BANK_reg;
   reg SPRITE_CTRL_wreq;
   wire SPRITE_CTRL_wack;
   reg [31:0] SPR_PAT_BASE_reg;
@@ -197,6 +201,7 @@ module tileveil_regs
   reg BG0_STRIDE_wreq;
   wire BG0_STRIDE_wack;
   reg [7:0] BG0_ALPHA_ALPHA_reg;
+  reg [1:0] BG0_ALPHA_PAL_BANK_reg;
   reg BG0_ALPHA_wreq;
   wire BG0_ALPHA_wack;
   reg [15:0] BG1_MAP_BASE_INDEX_reg;
@@ -221,6 +226,7 @@ module tileveil_regs
   reg BG1_STRIDE_wreq;
   wire BG1_STRIDE_wack;
   reg [7:0] BG1_ALPHA_ALPHA_reg;
+  reg [1:0] BG1_ALPHA_PAL_BANK_reg;
   reg BG1_ALPHA_wreq;
   wire BG1_ALPHA_wack;
   reg [31:0] CLUT_WR_reg;
@@ -445,14 +451,17 @@ module tileveil_regs
 
   // Register SPRITE_CTRL
   assign SPRITE_CTRL_ENABLE_o = SPRITE_CTRL_ENABLE_reg;
+  assign SPRITE_CTRL_PAL_BANK_o = SPRITE_CTRL_PAL_BANK_reg;
   assign SPRITE_CTRL_wack = SPRITE_CTRL_wreq;
   always @(posedge(aclk))
   begin
-    if (!areset_n)
+    if (!areset_n) begin
       SPRITE_CTRL_ENABLE_reg <= 1'b0;
-    else
-      if (SPRITE_CTRL_wreq == 1'b1)
-        SPRITE_CTRL_ENABLE_reg <= wr_dat_d0[0];
+      SPRITE_CTRL_PAL_BANK_reg <= 1'b0;
+    end else if (SPRITE_CTRL_wreq == 1'b1) begin
+      SPRITE_CTRL_ENABLE_reg <= wr_dat_d0[0];
+      SPRITE_CTRL_PAL_BANK_reg <= wr_dat_d0[1];
+    end
   end
 
   // Register SPR_PAT_BASE
@@ -553,14 +562,17 @@ module tileveil_regs
 
   // Register BG0_ALPHA
   assign BG0_ALPHA_ALPHA_o = BG0_ALPHA_ALPHA_reg;
+  assign BG0_ALPHA_PAL_BANK_o = BG0_ALPHA_PAL_BANK_reg;
   assign BG0_ALPHA_wack = BG0_ALPHA_wreq;
   always @(posedge(aclk))
   begin
-    if (!areset_n)
+    if (!areset_n) begin
       BG0_ALPHA_ALPHA_reg <= 8'b00000000;
-    else
-      if (BG0_ALPHA_wreq == 1'b1)
-        BG0_ALPHA_ALPHA_reg <= wr_dat_d0[7:0];
+      BG0_ALPHA_PAL_BANK_reg <= 2'b00;
+    end else if (BG0_ALPHA_wreq == 1'b1) begin
+      BG0_ALPHA_ALPHA_reg <= wr_dat_d0[7:0];
+      BG0_ALPHA_PAL_BANK_reg <= wr_dat_d0[9:8];
+    end
   end
 
   // Register BG1_MAP_BASE
@@ -649,14 +661,17 @@ module tileveil_regs
 
   // Register BG1_ALPHA
   assign BG1_ALPHA_ALPHA_o = BG1_ALPHA_ALPHA_reg;
+  assign BG1_ALPHA_PAL_BANK_o = BG1_ALPHA_PAL_BANK_reg;
   assign BG1_ALPHA_wack = BG1_ALPHA_wreq;
   always @(posedge(aclk))
   begin
-    if (!areset_n)
+    if (!areset_n) begin
       BG1_ALPHA_ALPHA_reg <= 8'b00000000;
-    else
-      if (BG1_ALPHA_wreq == 1'b1)
-        BG1_ALPHA_ALPHA_reg <= wr_dat_d0[7:0];
+      BG1_ALPHA_PAL_BANK_reg <= 2'b00;
+    end else if (BG1_ALPHA_wreq == 1'b1) begin
+      BG1_ALPHA_ALPHA_reg <= wr_dat_d0[7:0];
+      BG1_ALPHA_PAL_BANK_reg <= wr_dat_d0[9:8];
+    end
   end
 
   // Register CLUT_WR
@@ -1089,7 +1104,7 @@ module tileveil_regs
   end
 
   // Process for read requests.
-  always @(rd_addr, rd_req, CTRL_ENABLE_reg, CTRL_MODE_reg, CTRL_BYPASS_reg, CTRL_MODE_SEL_reg, STATUS_i, GEOM_W_reg, GEOM_H_reg, BG_ENABLE_BG0_reg, BG_ENABLE_BG1_reg, BG_ENABLE_BG0_TILE16_reg, BG_ENABLE_BG1_TILE16_reg, SPRITE_CTRL_ENABLE_reg, SPR_PAT_BASE_reg, BG0_MAP_BASE_INDEX_reg, BG0_PAT_BASE_OFFSET_reg, BG0_SCROLL_X_SCROLL_reg, BG0_SCROLL_Y_SCROLL_reg, BG0_MAP_W_VALUE_reg, BG0_MAP_H_VALUE_reg, BG0_STRIDE_VALUE_reg, BG0_ALPHA_ALPHA_reg, BG1_MAP_BASE_INDEX_reg, BG1_PAT_BASE_OFFSET_reg, BG1_SCROLL_X_SCROLL_reg, BG1_SCROLL_Y_SCROLL_reg, BG1_MAP_W_VALUE_reg, BG1_MAP_H_VALUE_reg, BG1_STRIDE_VALUE_reg, BG1_ALPHA_ALPHA_reg)
+  always @(rd_addr, rd_req, CTRL_ENABLE_reg, CTRL_MODE_reg, CTRL_BYPASS_reg, CTRL_MODE_SEL_reg, STATUS_i, GEOM_W_reg, GEOM_H_reg, BG_ENABLE_BG0_reg, BG_ENABLE_BG1_reg, BG_ENABLE_BG0_TILE16_reg, BG_ENABLE_BG1_TILE16_reg, SPRITE_CTRL_ENABLE_reg, SPRITE_CTRL_PAL_BANK_reg, SPR_PAT_BASE_reg, BG0_MAP_BASE_INDEX_reg, BG0_PAT_BASE_OFFSET_reg, BG0_SCROLL_X_SCROLL_reg, BG0_SCROLL_Y_SCROLL_reg, BG0_MAP_W_VALUE_reg, BG0_MAP_H_VALUE_reg, BG0_STRIDE_VALUE_reg, BG0_ALPHA_ALPHA_reg, BG0_ALPHA_PAL_BANK_reg, BG1_MAP_BASE_INDEX_reg, BG1_PAT_BASE_OFFSET_reg, BG1_SCROLL_X_SCROLL_reg, BG1_SCROLL_Y_SCROLL_reg, BG1_MAP_W_VALUE_reg, BG1_MAP_H_VALUE_reg, BG1_STRIDE_VALUE_reg, BG1_ALPHA_ALPHA_reg, BG1_ALPHA_PAL_BANK_reg)
   begin
     // By default ack read requests
     rd_dat_d0 = {32{1'bx}};
@@ -1145,7 +1160,8 @@ module tileveil_regs
         // Reg SPRITE_CTRL
         rd_ack_d0 = rd_req;
         rd_dat_d0[0] = SPRITE_CTRL_ENABLE_reg;
-        rd_dat_d0[31:1] = 31'b0;
+        rd_dat_d0[1] = SPRITE_CTRL_PAL_BANK_reg;
+        rd_dat_d0[31:2] = 30'b0;
       end
     10'b0000000111:
       begin
@@ -1207,7 +1223,8 @@ module tileveil_regs
         // Reg BG0_ALPHA
         rd_ack_d0 = rd_req;
         rd_dat_d0[7:0] = BG0_ALPHA_ALPHA_reg;
-        rd_dat_d0[31:8] = 24'b0;
+        rd_dat_d0[9:8] = BG0_ALPHA_PAL_BANK_reg;
+        rd_dat_d0[31:10] = 22'b0;
       end
     10'b0000010000:
       begin
@@ -1263,7 +1280,8 @@ module tileveil_regs
         // Reg BG1_ALPHA
         rd_ack_d0 = rd_req;
         rd_dat_d0[7:0] = BG1_ALPHA_ALPHA_reg;
-        rd_dat_d0[31:8] = 24'b0;
+        rd_dat_d0[9:8] = BG1_ALPHA_PAL_BANK_reg;
+        rd_dat_d0[31:10] = 22'b0;
       end
     10'b0001000000:
       // Reg CLUT_WR
